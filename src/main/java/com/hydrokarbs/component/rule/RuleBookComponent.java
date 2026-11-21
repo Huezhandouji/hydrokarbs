@@ -8,7 +8,6 @@ import java.util.logging.Logger;
 import com.hydrokarbs.engine.component.MatchModeComponent;
 import com.hydrokarbs.engine.event.MatchModeInstanceEvent;
 import com.hydrokarbs.engine.port.MatchModeInstanceServices;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 import com.hydrokarbs.engine.port.SessionView;
 import com.hydrokarbs.map.MapDefinition;
 
@@ -89,11 +88,6 @@ public final class RuleBookComponent extends MatchModeComponent {
         @Override
         public <T extends MatchModeComponent> T component(Class<T> type) {
             return svc().components().get(type);
-        }
-
-        @Override
-        public MatchModeConfig cfg() {
-            return svc().self().cfg();
         }
 
         @Override

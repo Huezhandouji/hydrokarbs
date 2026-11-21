@@ -48,7 +48,6 @@ import com.hydrokarbs.engine.session.EndResult;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.JoinResult;
 import com.hydrokarbs.engine.session.LeaveReason;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 import com.hydrokarbs.engine.session.MatchModeSelection;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.engine.session.SessionId;
@@ -108,8 +107,8 @@ class ThirdPartyModeRegistrationTest {
             public void close() {
             }
         });
-        // 配置源:全回落缺省(装载链由 ConfigRepositoryTest 覆盖,此处只测注册面)
-        registry = new MatchModeRegistry(id -> OfflineAssembly.cfg(), logger);
+        // 配置源已退场(装载链由 ConfigRepositoryTest 覆盖,此处只测注册面)
+        registry = new MatchModeRegistry(logger);
         contributions = new SessionComponentContributionRegistry();
     }
 
@@ -133,7 +132,7 @@ class ThirdPartyModeRegistrationTest {
             }
 
             @Override
-            public MatchMode build(MatchModeConfig cfg) {
+            public MatchMode build() {
                 MatchMode.Builder builder = new MatchMode.Builder(id)
                         .mapTags(mapTags)
                         .metadata(MatchModeMetadata.addTo(new AttributeBag.Builder(), false, 1, 16).build());
@@ -155,7 +154,7 @@ class ThirdPartyModeRegistrationTest {
             }
 
             @Override
-            public MatchMode build(MatchModeConfig cfg) {
+            public MatchMode build() {
                 throw new IllegalStateException("第三方工厂 build 异常(测试注入)");
             }
         };
@@ -181,7 +180,7 @@ class ThirdPartyModeRegistrationTest {
         FixedCurrentSession(String id, MatchMode mode) {
             super(new SessionSpec(new SessionId(id), mode.id(), List.of()),
                     SessionPolicy.defaults(SessionPolicy.Topology.ROTATION));
-            this.current = mode.createInstance(this, OfflineAssembly.map(), OfflineAssembly.cfg(),
+            this.current = mode.createInstance(this, OfflineAssembly.map(),
                     null, Handoff.empty(), new EngineServices(new OfflineAssembly.FakePlatform()));
         }
 

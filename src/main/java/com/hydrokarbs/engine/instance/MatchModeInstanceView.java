@@ -2,7 +2,6 @@ package com.hydrokarbs.engine.instance;
 
 import com.hydrokarbs.engine.component.MatchModeComponent;
 import com.hydrokarbs.engine.port.SessionView;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 import com.hydrokarbs.map.MapDefinition;
 
 /**
@@ -17,9 +16,6 @@ public interface MatchModeInstanceView {
 
     /** 按类型取第一个可赋值组件;未注册返回 null(不抛)。 */
     <T extends MatchModeComponent> T component(Class<T> type);
-
-    /** 本次运行的模式参数(只读配置视图)。 */
-    MatchModeConfig cfg();
 
     /** 本次运行的地图。 */
     MapDefinition map();

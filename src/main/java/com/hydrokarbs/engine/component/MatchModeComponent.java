@@ -9,7 +9,6 @@ import java.util.Objects;
 import com.hydrokarbs.engine.event.MatchModeInstanceEvent;
 import com.hydrokarbs.engine.port.MatchModeInstanceServices;
 import com.hydrokarbs.engine.session.Handoff;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 import com.hydrokarbs.map.MapDefinition;
 
 /**
@@ -156,7 +155,7 @@ public abstract class MatchModeComponent {
         }
 
         /** 地图适配声明(默认通过):切换准备阶段对全表调用,任何一条非空 → 切换被拒并带问题清单。 */
-        public List<String> checkMap(MapDefinition map, MatchModeConfig cfg) {
+        public List<String> checkMap(MapDefinition map) {
             return List.of();
         }
 

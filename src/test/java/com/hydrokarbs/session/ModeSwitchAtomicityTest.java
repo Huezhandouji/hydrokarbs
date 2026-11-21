@@ -172,7 +172,7 @@ class ModeSwitchAtomicityTest {
     @Test
     void a5DependencyFailureIsRejectedWithExceptionMessage() throws Exception {
         List<String> log = new ArrayList<>();
-        final MatchModeRegistry registryLookups = new MatchModeRegistry(id -> com.hydrokarbs.testkit.OfflineAssembly.cfg());
+        final MatchModeRegistry registryLookups = new MatchModeRegistry();
         registryLookups.register(SwitchHarness.fixedProvider(SwitchHarness.mode("fb", 0, 100)));
         registryLookups.register(SwitchHarness.fixedProvider(SwitchHarness.mode("base", 0, 100)));
         LinkedHashMap<String, MatchModeComponent.Specification<?>> broken = new LinkedHashMap<>();

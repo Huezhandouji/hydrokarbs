@@ -8,13 +8,11 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.ServiceLoader;
-import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import com.hydrokarbs.engine.component.ComponentDependencyException;
 import com.hydrokarbs.engine.port.ModeLookup;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 import com.hydrokarbs.map.MapDefinition;
 
 /**
@@ -35,16 +33,14 @@ public final class MatchModeRegistry implements ModeLookup {
     private static final Logger DEFAULT_LOG = Logger.getLogger(MatchModeRegistry.class.getName());
 
     private final Map<String, MatchMode> modes = new LinkedHashMap<>();
-    private final Function<String, MatchModeConfig> configSource;
     private final Logger logger;
 
-    public MatchModeRegistry(Function<String, MatchModeConfig> configSource) {
-        this(configSource, DEFAULT_LOG);
+    public MatchModeRegistry() {
+        this(DEFAULT_LOG);
     }
 
-    /** 日志注入构造口(离线测试捕获 SEVERE/INFO 断言用;生产行为与单参构造一致)。 */
-    public MatchModeRegistry(Function<String, MatchModeConfig> configSource, Logger logger) {
-        this.configSource = configSource;
+    /** 日志注入构造口(离线测试捕获 SEVERE/INFO 断言用;生产行为与无参构造一致)。 */
+    public MatchModeRegistry(Logger logger) {
         this.logger = logger;
     }
 
@@ -63,13 +59,12 @@ public final class MatchModeRegistry implements ModeLookup {
     }
 
     /**
-     * 注册一个提供方(启动期口径):{@code build(配置)} → {@code verifyDependencies()}
+     * 注册一个提供方(启动期口径):{@code build()} → {@code verifyDependencies()}
      * → 入表。依赖校验失败 → SEVERE + 跳过(坏模板不进注册表);重复 id → 响亮抛
-     * {@link IllegalStateException}(绝不静默覆盖)。缺配置文件的模式以全默认参数
-     * build(§15.2 铁律 1)。
+     * {@link IllegalStateException}(绝不静默覆盖)。
      */
     public void register(MatchModeProvider provider) {
-        MatchMode mode = provider.build(configSource.apply(provider.id()));
+        MatchMode mode = provider.build();
         try {
             mode.verifyDependencies();                     // ★ 注册前闸:坏模板不进注册表(§2.6)
         } catch (ComponentDependencyException e) {
@@ -86,13 +81,13 @@ public final class MatchModeRegistry implements ModeLookup {
     /**
      * 注册一个运行期提供方(★v1.6,api 显式注册通道):与 {@link #register} 同闸,
      * 但失败(build 抛异常/依赖校验失败/重复 id)一律响亮上抛,由调用方捕获。
-     * 缺配置文件的模式以全默认参数 build(§15.2 铁律 1)。主线程调用。
+     * 主线程调用。
      *
      * @return 入表的 {@link MatchMode} 实例
      * @throws IllegalStateException 重复 id(先到者保留,绝不静默覆盖)
      */
     public MatchMode registerProvider(MatchModeProvider provider) {
-        MatchMode mode = provider.build(configSource.apply(provider.id()));
+        MatchMode mode = provider.build();
         mode.verifyDependencies();                     // 注册前闸:坏模板不进注册表(§2.6)
         if (modes.putIfAbsent(mode.id(), mode) != null) {
             throw new IllegalStateException("重复的模式 id: " + mode.id());

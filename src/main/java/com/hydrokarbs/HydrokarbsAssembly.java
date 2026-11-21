@@ -80,11 +80,11 @@ public final class HydrokarbsAssembly {
                 ConfigRepository.DefaultResourceSource.of(plugin));
         try {
             configRepository.saveDefaults();                   // ② 首次释放默认资源(幂等)
-            configRepository.loadAll();                        // ③ 全量装载(单文件失败跳过+SEVERE)
+            configRepository.loadAll();                        // ③ 装载主配置(坏文件 → SEVERE + 内建默认)
         } catch (IOException e) {
             throw new IllegalStateException("配置装载失败(数据目录不可写?): " + dataDir, e);
         }
-        var modeRegistry = new MatchModeRegistry(configRepository::modeConfig);
+        var modeRegistry = new MatchModeRegistry();
         modeRegistry.discover();                               // ④ 模式双发现(0 个模式属正常)
 
         ConfigView cfg = configRepository;                     // ⑥ 惰性只读配置面
@@ -105,7 +105,6 @@ public final class HydrokarbsAssembly {
                 .modes(modeRegistry)
                 .worlds(worldPort)
                 .maps(configRepository.maps())
-                .configSource(configRepository::modeConfig)
                 .policy(sessionPolicy(cfg))
                 // 回退目标 = session.fallback-mode(★v1.13/31 号;空串/未注册 = 无效回退,
                 // 回退需求时 SEVERE + 强制解散)

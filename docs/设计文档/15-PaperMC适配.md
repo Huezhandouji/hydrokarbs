@@ -1,8 +1,8 @@
 ## 15. PaperMC 1.21.11 适配要点(必填章节)
 
-> HydroKarbs MiniGame Framework · v1.14(现行,2026-11-06 修正案 32 号/ADR-0020:API 版本协商机制退场——本篇零改动;v1.13 于 2026-10-30 修正案 31 号:会话模式实例不变式与缺省切换管线退场;v1.12 于 2026-10-29 JoinDecision 二值化,30 号——本篇零改动;v1.11 于 2026-10-28 修正案 29 号:属性袋纯容器回归与声明词料三件退场;v1.10 于 2026-10-28 旧属性袋退场与 MapDefinition 三字段定案,28 号;v1.9 于 2026-10-28 切换与解散的世界清场,27 号;v1.8 于 2026-10-28 修正案 26 号;v1.7 于 2026-10-28 能力标签机制退场,25 号;v1.6 于 2026-10-27 显式注册收敛,24 号;v1.5 于 2026-10-27 REUSE_DIRTY 副本随会话解散销毁,23 号;v1.4 于 2026-10-27 API 面收敛与地图注册通道收敛;v1.3 于 2026-10-25 框架基础设施瘦身与配置中立化;v1.2 于 2026-10-23 地图注册通道;v1.1 于 2026-10-23 框架独立插件化拆分与 API 面扩充;v1.0 于 2026-10-22 自 SHDFMatch 设计案 v4.1 剥离玩法重构;玩法实现见 Shdf具体玩法设计案/)
+> HydroKarbs MiniGame Framework · v1.17(现行,2026-11-16 修正案 35 号/ADR-0023:模式配置目录退场与消费方自治——§15.2 分工注首句、文件分工树 modes/ 节、解析要点(YamlCodec#read)、热重载删 modes 级、config.yml role: 块旧注与玩法内容迁出注;v1.14 于 2026-11-06 修正案 32 号/ADR-0020:API 版本协商机制退场——本篇零改动;v1.13 于 2026-10-30 修正案 31 号:会话模式实例不变式与缺省切换管线退场;v1.12 于 2026-10-29 JoinDecision 二值化,30 号——本篇零改动;v1.11 于 2026-10-28 修正案 29 号:属性袋纯容器回归与声明词料三件退场;v1.10 于 2026-10-28 旧属性袋退场与 MapDefinition 三字段定案,28 号;v1.9 于 2026-10-28 切换与解散的世界清场,27 号;v1.8 于 2026-10-28 修正案 26 号;v1.7 于 2026-10-28 能力标签机制退场,25 号;v1.6 于 2026-10-27 显式注册收敛,24 号;v1.5 于 2026-10-27 REUSE_DIRTY 副本随会话解散销毁,23 号;v1.4 于 2026-10-27 API 面收敛与地图注册通道收敛;v1.3 于 2026-10-25 框架基础设施瘦身与配置中立化;v1.2 于 2026-10-23 地图注册通道;v1.1 于 2026-10-23 框架独立插件化拆分与 API 面扩充;v1.0 于 2026-10-22 自 SHDFMatch 设计案 v4.1 剥离玩法重构;玩法实现见 Shdf具体玩法设计案/)
 >
-> 文档版本:v1.13(2026-10-30,修正案 31 号:**会话模式实例不变式与缺省切换管线退场**——§15.2 config 顶层结构 `config-version` 3→**4**、`session.fallback-mode` 默认改 **"limbo"**(出厂空模式兜底)并改写注释、L0 读键口径注补「代码级读默认维持空串,单一默认源 = 默认资源」、目录树 `modes/` 增 limbo.yml 行(随默认资源发布,`saveDefaults` 逐资源建父目录);v1.8(2026-10-28,修正案 26 号:**地图声明按路径直交**——§15.2 配置分工注与目录树 `maps/` 行加 ★v1.8 退场注、reload 分级注与模板落盘口径注加 ★v1.8 就地注:「模板寄居 `maps/templates/`」约定退场,世界目录 = 声明自带 `worldDirectoryPath`(构造期规范化绝对路径),注册前路径已就位(先落盘世界目录 → 构造 MapDefinition → 注册,14.39 新口径);注册式地图不经 reload 口径复核不变(所有权在提供方插件,20-D5);v1.7(2026-10-28,修正案 25 号:**能力标签机制退场**——§15.1 事件优先级表 `CapabilityListener` 行加 ★v1.7 短注(框架侧标签机制已全链退场,该行为宿主扩展线历史示例,25 号);其余零命中零改动;v1.6(2026-10-27,修正案 24 号:显式注册收敛——§15.1 事件优先级表 `CapabilityListener` 行加 ★v1.6 澄清注(SHDF 扩展线实例,监听角色插件服务——不随 v1.6 退役;框架侧已无 ServiceRegisterEvent 监听器);其余零命中零改动,24 号);v1.4(2026-10-27,地图注册通道收敛——§15.2 文件分工注与树 maps 声明行加「地图仅注册通道」退场注(模板目录约定不变)、示例句注、热重载 maps 级随文件半边废止、★v1.2 注就地修订、解析实现要点代码块改现行 YamlCodec(readMap 已删),22 号;v1.3 于 2026-10-25,框架基础设施瘦身与配置中立化——§15.2 config 顶层结构 v1.3 版(database/display/shutdown-flush 删除、initial/fallback 默认空、arenas 注释化、config-version 3)、文件分工树 secrets/lang 注归宿主、§15.3 流水线②与范例注迁宿主,21-D1~D3;**同日 D5 增补:§15.2 session: 块收缩为三键(topology/arenas/initial-mode/dissolve-after-empty-seconds 随启动建会话特性删除,21-D5)、L0 兜底注同步**;v1.2 于 2026-10-23 地图注册通道——§15.2 reload 分级注与模板落盘口径;v1.1 于 2026-10-23 框架独立插件化拆分与 API 面扩充——§15.2 形态 B 配置分工注与 `performance.component-budget-ms` 新键;v4.1 于 2026-10-21 进程级服务层与 ServiceRegistry;会话级组件层——两级挂载)。
+> 文档版本:v1.17(修正案 35 号/ADR-0023,2026-11-16,**模式配置目录退场与消费方自治**——§15.2 分工注首句改「modes/ 纯消费方约定目录(框架不读取、不创建、不释放默认资源)」;文件分工树 `modes/` 节改写(limbo.yml 行退场注);解析实现要点代码块改现行 `YamlCodec#read`(readMode 与 MatchModeConfigLoader 退场);热重载删 modes 级(只 config 一级);config.yml `role:` 块旧注与玩法内容迁出注补消费方自读指针;修正案 35 号(ADR-0023)为授权与落盘凭据);v1.13(2026-10-30,修正案 31 号:**会话模式实例不变式与缺省切换管线退场**——§15.2 config 顶层结构 `config-version` 3→**4**、`session.fallback-mode` 默认改 **"limbo"**(出厂空模式兜底)并改写注释、L0 读键口径注补「代码级读默认维持空串,单一默认源 = 默认资源」、目录树 `modes/` 增 limbo.yml 行(随默认资源发布,`saveDefaults` 逐资源建父目录);v1.8(2026-10-28,修正案 26 号:**地图声明按路径直交**——§15.2 配置分工注与目录树 `maps/` 行加 ★v1.8 退场注、reload 分级注与模板落盘口径注加 ★v1.8 就地注:「模板寄居 `maps/templates/`」约定退场,世界目录 = 声明自带 `worldDirectoryPath`(构造期规范化绝对路径),注册前路径已就位(先落盘世界目录 → 构造 MapDefinition → 注册,14.39 新口径);注册式地图不经 reload 口径复核不变(所有权在提供方插件,20-D5);v1.7(2026-10-28,修正案 25 号:**能力标签机制退场**——§15.1 事件优先级表 `CapabilityListener` 行加 ★v1.7 短注(框架侧标签机制已全链退场,该行为宿主扩展线历史示例,25 号);其余零命中零改动;v1.6(2026-10-27,修正案 24 号:显式注册收敛——§15.1 事件优先级表 `CapabilityListener` 行加 ★v1.6 澄清注(SHDF 扩展线实例,监听角色插件服务——不随 v1.6 退役;框架侧已无 ServiceRegisterEvent 监听器);其余零命中零改动,24 号);v1.4(2026-10-27,地图注册通道收敛——§15.2 文件分工注与树 maps 声明行加「地图仅注册通道」退场注(模板目录约定不变)、示例句注、热重载 maps 级随文件半边废止、★v1.2 注就地修订、解析实现要点代码块改现行 YamlCodec(readMap 已删),22 号;v1.3 于 2026-10-25,框架基础设施瘦身与配置中立化——§15.2 config 顶层结构 v1.3 版(database/display/shutdown-flush 删除、initial/fallback 默认空、arenas 注释化、config-version 3)、文件分工树 secrets/lang 注归宿主、§15.3 流水线②与范例注迁宿主,21-D1~D3;**同日 D5 增补:§15.2 session: 块收缩为三键(topology/arenas/initial-mode/dissolve-after-empty-seconds 随启动建会话特性删除,21-D5)、L0 兜底注同步**;v1.2 于 2026-10-23 地图注册通道——§15.2 reload 分级注与模板落盘口径;v1.1 于 2026-10-23 框架独立插件化拆分与 API 面扩充——§15.2 形态 B 配置分工注与 `performance.component-budget-ms` 新键;v4.1 于 2026-10-21 进程级服务层与 ServiceRegistry;会话级组件层——两级挂载)。
 
 ### 15.1 事件监听:Paper Event API 使用规范
 
@@ -35,16 +35,16 @@
 
 #### 文件分工(`plugins/HydroKarbs/`)
 
-> ★v1.1 配置分工注(19-D1;★v1.4 就地修订,22 号;★v1.8 就地注,26 号):**形态 B(双 jar)下玩法配置随玩法 jar**——`modes/*.yml`(玩法模式参数)与玩法地图的世界目录资产归玩法插件资源(各自 `maps/` 根,"模板随地图包分发";**地图仅注册通道**——框架不扫不读 `maps/*.yml`,玩法 jar 若自带此类文件,纯为玩法自读的声明数据,发现机制 = §13.11 注册);★v1.8:「模板寄居框架数据目录 `maps/templates/`」约定退场——世界目录 = 声明自带 `worldDirectoryPath`(构造期规范化绝对路径),插件 jar 内资产由提供方自行解包到目标位置、**注册前路径已就位**(先落盘 → 构造 MapDefinition → registerMap,14.39);框架 `config.yml` 管会话节律(下节;★v1.3-D5:拓扑与会话创建移宿主,框架不再持有 topology/arenas 键);★v1.8:模板根退场后框架不再约定任何模板寄居位置(世界目录归各声明自带路径)。形态 A(单 jar)下两者同居 `plugins/HydroKarbs/`,分工口径不变。
+> ★v1.1 配置分工注(19-D1;★v1.4 就地修订,22 号;★v1.8 就地注,26 号;★v1.17 就地注,35 号):**形态 B(双 jar)下玩法配置随玩法 jar**——`modes/*.yml`(玩法模式参数)与玩法地图的世界目录资产归玩法插件资源(各自 `maps/` 根,"模板随地图包分发";**地图仅注册通道**——框架不扫不读 `maps/*.yml`,玩法 jar 若自带此类文件,纯为玩法自读的声明数据,发现机制 = §13.11 注册);**★v1.17/35 号(ADR-0023):`modes/` 同口径收尾——`plugins/HydroKarbs/modes/` 纯为消费方自读自治的约定位置,框架不读取、不创建、不释放任何默认资源(模式参数由提供方自读自管,SPI 无参 `build()`;守门 = ★73);原「框架启动扫读 modes/<id>.yml」与 `modes/limbo.yml` 默认资源随模式配置面整体退场**;★v1.8:「模板寄居框架数据目录 `maps/templates/`」约定退场——世界目录 = 声明自带 `worldDirectoryPath`(构造期规范化绝对路径),插件 jar 内资产由提供方自行解包到目标位置、**注册前路径已就位**(先落盘 → 构造 MapDefinition → registerMap,14.39);框架 `config.yml` 管会话节律(下节;★v1.3-D5:拓扑与会话创建移宿主,框架不再持有 topology/arenas 键);★v1.8:模板根退场后框架不再约定任何模板寄居位置(世界目录归各声明自带路径)。形态 A(单 jar)下两者同居 `plugins/HydroKarbs/`,分工口径不变。
 
 ```
 plugins/HydroKarbs/
 ├── config.yml              # 引擎/会话/基础设施,全局单例
-├── modes/
-│   ├── limbo.yml           # ★v1.13/31 号:出厂空模式 limbo 的配置落点(注释-only,装载为空 config)——
-│   │                       #   随默认资源发布(saveDefaults 逐资源建父目录、幂等不覆盖);作用 = 消除注册期
-│   │                       #   与每次切到 limbo 的「模式配置缺失」告警,本模式不读任何配置项
-│   ├── lobby.yml           # ★v2:大厅也是 modes/ 下一个文件(倒计时/投票池/闲玩开关)(SHDF 玩法线,见 Shdf具体玩法设计案/04、05)
+├── modes/                  # ★v1.17/35 号:纯消费方约定目录——框架不读取、不创建、不释放任何默认
+│   │                       #   资源(ADR-0023/★73;目录若存在,必是消费方自建自读,框架零感知)
+│   │                       #   ★v1.13/31 号曾发布 limbo.yml(注释-only,消除「模式配置缺失」告警)——
+│   │                       #   ★v1.17/35 号:告警源(装载器)已随模式配置面退场,该资源随之删除(★69 收窄)
+│   ├── lobby.yml           # ★v2:大厅也是 modes/ 下一个文件(倒计时/投票池/闲玩开关)(SHDF 玩法线,见 Shdf具体玩法设计案/04、05;消费方自读,框架不读)
 │   ├── bomb_defusal.yml    # (SHDF 玩法线,见 Shdf具体玩法设计案/05)
 │   ├── team_deathmatch.yml # (SHDF 玩法线)
 │   └── boss_raid.yml       # (SHDF 玩法线)
@@ -71,7 +71,8 @@ engine:
   # ★v1.3:shutdown-flush-budget-seconds 已删——它服务于统计 write-behind 的停服冲刷,随 L5
   #   持久化整体迁宿主线(21-D1/D4-②);框架 onDisable 回归 EngineTicker.close() 既有三步,无 DB 冲刷语义
   # ★v3.1:role-sample-interval 已删——采样间隔是角色扩展的玩法内容参数,不住引擎配置块
-  #   (SHDF 扩展线:现住 modes/*.yml 的 role: 块,见 Shdf具体玩法设计案/05-四模式矩阵.md §5.4、09-角色组件层.md);
+  #   (SHDF 扩展线:现住 modes/*.yml 的 role: 块,见 Shdf具体玩法设计案/05-四模式矩阵.md §5.4、09-角色组件层.md;
+  #   ★v1.17/35 号:modes/*.yml 为消费方自读的模式参数,框架零读取——role: 块的读者是 SHDF 宿主侧,ADR-0023);
   #   display-refresh-interval 已随 display: 块于 v1.3 一并删除(表现层出框架,21-D2)。
   #   引擎配置块不出现内容参数(§0.5.3)。
 
@@ -111,7 +112,7 @@ performance:
 >
 > ★v4.1 未决(修正案 §12-Q10):**服务装配是否配置化**(services.yml 声明式)——第一版 **L0 硬编码**;该未决项登记于此、待裁决,不在本版静默决定。
 
-> 地图与模式参数的完整示例(`maps/crossfire.yml`、`modes/bomb_defusal.yml`,含 `role:` 策略块)属具体玩法内容,已迁 Shdf具体玩法设计案/05-四模式矩阵.md §5.4(配置示例;★v1.4:该 yml 现为 Shdf 侧存档资产——框架侧地图不进配置装载,声明以 `MapDefinition` 纯静态值经注册通道交付,若宿主以 yml 承载声明数据则由宿主自理解析,22 号);框架侧只保留其上的通用纪律——地图声明纯静态、无任何规则字段;模式文件只含可调平衡参数、不含坐标。
+> 地图与模式参数的完整示例(`maps/crossfire.yml`、`modes/bomb_defusal.yml`,含 `role:` 策略块)属具体玩法内容,已迁 Shdf具体玩法设计案/05-四模式矩阵.md §5.4(配置示例;★v1.4:该 yml 现为 Shdf 侧存档资产——框架侧地图不进配置装载,声明以 `MapDefinition` 纯静态值经注册通道交付,若宿主以 yml 承载声明数据则由宿主自理解析,22 号;★v1.17/35 号:`modes/bomb_defusal.yml` 同为消费方自读的模式参数文件——框架零 `modes/` 读取,ADR-0023);框架侧只保留其上的通用纪律——地图声明纯静态、无任何规则字段;模式文件只含可调平衡参数、不含坐标。
 
 #### 解析实现要点
 
@@ -119,16 +120,18 @@ performance:
 package com.hydrokarbs.bridge.config;
 
 /** YAML → 不可变模型的唯一编解码点。★ 解析必须在虚拟线程上做。
- *  ★v1.4:原 readMap(地图文件 → MapDefinition)读口随文件式地图装载退场(22 号)——
- *   唯一读口只剩 readMode(模式/主配置文件 → 原始映射,交 MatchModeConfigLoader)。 */
+ *  ★v1.4:原 readMap(地图文件 → MapDefinition)读口随文件式地图装载退场(22 号)。
+ *  ★v1.17/35 号(ADR-0023):原 readMode(模式配置文件 → 原始映射,交 MatchModeConfigLoader)
+ *   已随模式配置面退场更名 read——唯一消费者 = config.yml 装载(ConfigRepository);装载器
+ *   MatchModeConfigLoader 与 MatchModeConfig 类型整体删除,框架零 modes/ 读取(★73)。 */
 public final class YamlCodec {
 
     /** 每次解析新建解析器实例(SnakeYAML 实例非线程安全;Paper 自带,经 paper-api 传递依赖)。 */
     private Yaml newParser() { return new Yaml(); }
 
-    /** 读模式/主配置文件:产出原始映射(空文件 → 空 Map,可用——§15.2 铁律 1)。
+    /** 读主配置文件 config.yml:产出原始映射(空文件 → 空 Map,可用——§15.2 铁律 1)。
      *  值级容错(缺键默认值/非法值降级+警告)不在这里,在配置视图——本方法只负责「文件 → 映射」。 */
-    public Map<String, Object> readMode(Path file) {
+    public Map<String, Object> read(Path file) {
         try (var reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             Object root = newParser().load(reader);
             if (root == null) return Map.of();                          // 空文件 = 空映射
@@ -152,7 +155,7 @@ public final class YamlCodec {
 3. **加载期校验(fail-fast 但"局部失败")**:单张地图失败只跳过该图并 SEVERE;**切换前**若该图不满足所选模式(`validateMap` 非空),拒绝切换并打印缺失项——不静默降级。
    (★v1.4:前半句「单张地图失败只跳过该图」随文件式装载退场失效——地图不进配置装载,仅注册通道;配置/模式文件解析失败经 `ConfigException` 响亮口径,22 号)
 
-**热重载**:`/sm reload` 分级:`config`(引擎/会话;新会话生效)/ `modes`(含 lobby.yml;进行中实例不受影响)。虚拟线程解析(仅 config/modes)→ 回主线程后调用 `loadAll` 换引用。(★v1.4:原 `maps` 级 reload 随文件式装载退场——地图仅注册通道,宿主"reload" = `unregisterMap` + `registerMap`(或整插件重载,走 PluginDisableEvent 摘除;20-D5 口径,22 号)。(注:modes 一级涉及的 lobby.yml 属 SHDF 玩法线,见 Shdf具体玩法设计案/04、05)
+**热重载**:`/sm reload` 分级:`config`(引擎/会话;新会话生效)。虚拟线程解析(仅 config)→ 回主线程后调用 `loadAll` 换引用。(★v1.4:原 `maps` 级 reload 随文件式装载退场——地图仅注册通道,宿主"reload" = `unregisterMap` + `registerMap`(或整插件重载,走 PluginDisableEvent 摘除;20-D5 口径,22 号);★v1.17/35 号(ADR-0023):原 `modes` 级(含 lobby.yml;进行中实例不受影响)随模式配置面退场**删除**——框架零 `modes/` 读取,自无该级 reload;消费方模式参数的生效点 = 提供方插件自己的重读时机(通常 = 插件重载;lobby.yml 属 SHDF 玩法线、由宿主自读,见 Shdf具体玩法设计案/04、05——35 §6-Q2))
 > ★v1.2 注(20-D5;★v1.4 就地修订,22 号;★v1.8 就地注,26 号):~~`maps` 级 reload **只触碰文件式地图**~~(**★v1.4:`maps` 级 reload 随文件式装载退场,该分级随之取消——地图仅注册通道**);注册式地图(经 `HydrokarbsApi#registerMap`)向来不经 reload——声明所有权在插件,宿主"reload" = `unregisterMap` + `registerMap`(或整插件重载,走 PluginDisableEvent 摘除)。**模板落盘口径 ★v1.8 改写(26 号)**:~~模板解析路径仍为框架数据目录 `maps/templates/<mapId>/`~~——该约定退场,世界目录 = 声明自带 `worldDirectoryPath`(构造期规范化为绝对路径),提供方**注册前自行落盘就位**(先落盘世界目录 → 构造 MapDefinition → registerMap;注册期校验直验该路径存在且为目录,缺失/非目录响亮抛带完整绝对路径,14.39 新口径)。注册式地图不经 reload 口径复核不变。
 > ★v4 未决(变更指示 §11-Q4):**会话组件热替换/热重载语义**——第一版**不支持**:本节三级 reload 不覆盖会话组件表(装配来源是 L0 在 `SessionService.create` 内按配置构建的 `SessionSpec.sessionComponents`,§3.8/§6.4);该未决项登记于此、待裁决,不在本版静默决定。
 >

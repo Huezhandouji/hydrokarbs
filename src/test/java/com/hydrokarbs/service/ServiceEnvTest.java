@@ -21,9 +21,8 @@ import com.hydrokarbs.engine.service.ServiceSpec;
  * ★39 ServiceEnv 语义(1.6「测试与验收」表;18 号修正案 §7)。
  *
  * <p>断言要点:{@code dep} 缺席抛人话异常;{@code depOpt} empty;
- * {@code cfg()} 惰性(换底层读新值)。cfg 假实现 = Map 背后(镜像 1.2
- * {@code MatchModeConfig} 的做法);平台原语位置传 null(离线规避 Bukkit 类型,
- * 测试零 Bukkit import)。
+ * {@code cfg()} 惰性(换底层读新值)。cfg 假实现 = Map 背后;平台原语位置传
+ * null(离线规避 Bukkit 类型,测试零 Bukkit import)。
  */
 class ServiceEnvTest {
 

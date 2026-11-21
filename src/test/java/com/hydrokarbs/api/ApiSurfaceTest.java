@@ -44,7 +44,6 @@ import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.HandoffView;
 import com.hydrokarbs.engine.session.JoinResult;
 import com.hydrokarbs.engine.session.LeaveReason;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 import com.hydrokarbs.engine.session.MatchModeSelection;
 import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SwitchResult;
@@ -98,13 +97,14 @@ class ApiSurfaceTest {
             MatchModeComponent.Specification.Snapshot.class, MatchModeComponent.Factory.class,
             SessionComponent.class, SessionComponent.Specification.class,
             SessionComponent.Specification.Snapshot.class, SessionComponent.Factory.class,
-            // ── engine.session 值类型(D6 九件 + HandoffView/MatchModeConfig 签名闭包;SessionSpec 不在册,19-D14) ──
+            // ── engine.session 值类型(D6 九件 + HandoffView 签名闭包;SessionSpec 不在册,19-D14;
+            //    ★v1.17/35 号:MatchModeConfig 随模式配置面退场出册) ──
             Handoff.class, Handoff.Key.class, Handoff.Builder.class, HandoffView.class,
             EndResult.class, TransitionIntent.class, MatchModeSelection.class,
             SwitchResult.class, SwitchResult.Succeeded.class, SwitchResult.Rejected.class,
             SwitchResult.Reason.class, JoinResult.class, JoinResult.Joined.class,
             JoinResult.Rejected.class, LeaveReason.class, DissolveReason.class,
-            SessionId.class, MatchModeConfig.class,
+            SessionId.class,
             // ── engine.port 契约(19-D6 + JoinContext/JoinDecision 签名闭包;
             //    AttributeBag 实为 engine 根,声明词料容器) ──
             MatchModeInstanceServices.class, MatchModeInstancePort.class,
@@ -213,6 +213,10 @@ class ApiSurfaceTest {
      *  合成公开行);sessionOf/session/sessions 泛型实参变化不显于快照行(getReturnType
      *  归一盲区,HydrokarbsApiImplTest 补断言),行面不动。SessionInfo 行不动。
      *  ★v1.16/34 号增量:HydrokarbsApi#leaveSession(UUID):boolean 1 行追加。
+     *  ★v1.17/35 号增量:模式配置面退场——MatchModeConfig 出册(4 行删)、
+     *  MatchModeInstanceView#cfg()/MatchModeInstancePort#cfg() 2 行删、
+     *  checkMap/createInstance/build 无参化或单参化 3 行重录、
+     *  ComponentEntry#mapCheck() 返回 BiFunction→Function 1 行重录。
      *  由 {@code snapshotLines()} 同算法生成后粘贴;须先于 BASELINE 声明。 */
     private static final String BASELINE_TEXT = """
 com.hydrokarbs.api.EventSubscription#close():void
@@ -416,7 +420,7 @@ com.hydrokarbs.engine.component.MatchModeComponent#stop():void
 com.hydrokarbs.engine.component.MatchModeComponent#update():void
 com.hydrokarbs.engine.component.MatchModeComponent$Factory#create(java.lang.String,com.hydrokarbs.engine.port.MatchModeInstanceServices):com.hydrokarbs.engine.component.MatchModeComponent
 com.hydrokarbs.engine.component.MatchModeComponent$Specification#bindId(java.lang.String):void
-com.hydrokarbs.engine.component.MatchModeComponent$Specification#checkMap(com.hydrokarbs.map.MapDefinition,com.hydrokarbs.engine.session.MatchModeConfig):java.util.List
+com.hydrokarbs.engine.component.MatchModeComponent$Specification#checkMap(com.hydrokarbs.map.MapDefinition):java.util.List
 com.hydrokarbs.engine.component.MatchModeComponent$Specification#create(java.lang.String,com.hydrokarbs.engine.port.MatchModeInstanceServices):com.hydrokarbs.engine.component.MatchModeComponent
 com.hydrokarbs.engine.component.MatchModeComponent$Specification#freeze():com.hydrokarbs.engine.component.MatchModeComponent$Specification$Snapshot
 com.hydrokarbs.engine.component.MatchModeComponent$Specification#providedType():java.lang.Class
@@ -572,7 +576,6 @@ com.hydrokarbs.engine.event.SessionEventBus#publish(com.hydrokarbs.engine.event.
 com.hydrokarbs.engine.event.SessionEventBus#setMirror(java.util.function.Consumer):void
 com.hydrokarbs.engine.event.SessionEventBus#subscribe(java.lang.Class,int,java.util.function.Consumer):com.hydrokarbs.engine.event.SessionEventBus$Subscription
 com.hydrokarbs.engine.event.SessionEventBus#subscribe(java.lang.Class,java.util.function.Consumer):com.hydrokarbs.engine.event.SessionEventBus$Subscription
-com.hydrokarbs.engine.instance.MatchModeInstanceView#cfg():com.hydrokarbs.engine.session.MatchModeConfig
 com.hydrokarbs.engine.instance.MatchModeInstanceView#component(java.lang.Class):com.hydrokarbs.engine.component.MatchModeComponent
 com.hydrokarbs.engine.instance.MatchModeInstanceView#map():com.hydrokarbs.map.MapDefinition
 com.hydrokarbs.engine.instance.MatchModeInstanceView#session():com.hydrokarbs.engine.port.SessionView
@@ -580,7 +583,7 @@ com.hydrokarbs.engine.instance.MatchModeInstanceView#tick():long
 com.hydrokarbs.engine.instance.Participant#state():com.hydrokarbs.engine.instance.Participant$ParticipantState
 com.hydrokarbs.engine.instance.Participant#uuid():java.util.UUID
 com.hydrokarbs.engine.mode.MatchMode#components():java.util.Map
-com.hydrokarbs.engine.mode.MatchMode#createInstance(com.hydrokarbs.engine.session.Session,com.hydrokarbs.map.MapDefinition,com.hydrokarbs.engine.session.MatchModeConfig,com.hydrokarbs.engine.port.WorldHandle,com.hydrokarbs.engine.session.Handoff,com.hydrokarbs.engine.port.EngineServices):com.hydrokarbs.engine.instance.MatchModeInstance
+com.hydrokarbs.engine.mode.MatchMode#createInstance(com.hydrokarbs.engine.session.Session,com.hydrokarbs.map.MapDefinition,com.hydrokarbs.engine.port.WorldHandle,com.hydrokarbs.engine.session.Handoff,com.hydrokarbs.engine.port.EngineServices):com.hydrokarbs.engine.instance.MatchModeInstance
 com.hydrokarbs.engine.mode.MatchMode#description():java.util.List
 com.hydrokarbs.engine.mode.MatchMode#displayName():net.kyori.adventure.text.Component
 com.hydrokarbs.engine.mode.MatchMode#icon():org.bukkit.Material
@@ -599,7 +602,7 @@ com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#descriptorType():java.lang.C
 com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#equals(java.lang.Object):boolean
 com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#factory():com.hydrokarbs.engine.component.MatchModeComponent$Factory
 com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#hashCode():int
-com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#mapCheck():java.util.function.BiFunction
+com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#mapCheck():java.util.function.Function
 com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#optionalTypes():java.util.List
 com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#providedType():java.lang.Class
 com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#requiredTypes():java.util.List
@@ -613,7 +616,7 @@ com.hydrokarbs.engine.mode.MatchModeMetadata#addTo(com.hydrokarbs.engine.Attribu
 com.hydrokarbs.engine.mode.MatchModeMetadata#maxParticipants(com.hydrokarbs.engine.AttributeBag):int
 com.hydrokarbs.engine.mode.MatchModeMetadata#minParticipants(com.hydrokarbs.engine.AttributeBag):int
 com.hydrokarbs.engine.mode.MatchModeMetadata#recordsHistory(com.hydrokarbs.engine.AttributeBag):boolean
-com.hydrokarbs.engine.mode.MatchModeProvider#build(com.hydrokarbs.engine.session.MatchModeConfig):com.hydrokarbs.engine.mode.MatchMode
+com.hydrokarbs.engine.mode.MatchModeProvider#build():com.hydrokarbs.engine.mode.MatchMode
 com.hydrokarbs.engine.mode.MatchModeProvider#id():java.lang.String
 com.hydrokarbs.engine.port.JoinAdmission#admit(java.util.UUID,com.hydrokarbs.engine.port.JoinContext):com.hydrokarbs.engine.port.JoinDecision
 com.hydrokarbs.engine.port.JoinContext#equals(java.lang.Object):boolean
@@ -637,7 +640,6 @@ com.hydrokarbs.engine.port.MatchModeInstanceAccess#modeId():java.lang.String
 com.hydrokarbs.engine.port.MatchModeInstanceAccess#modeInfo():com.hydrokarbs.engine.port.MatchModeInfoPort
 com.hydrokarbs.engine.port.MatchModeInstanceAccess#participants():java.util.List
 com.hydrokarbs.engine.port.MatchModeInstanceAccess#tick():long
-com.hydrokarbs.engine.port.MatchModeInstancePort#cfg():com.hydrokarbs.engine.session.MatchModeConfig
 com.hydrokarbs.engine.port.MatchModeInstancePort#end(com.hydrokarbs.engine.session.EndResult):void
 com.hydrokarbs.engine.port.MatchModeInstancePort#events():com.hydrokarbs.engine.event.MatchModeInstanceEventPort
 com.hydrokarbs.engine.port.MatchModeInstancePort#handoff():com.hydrokarbs.engine.session.HandoffView
@@ -715,10 +717,6 @@ com.hydrokarbs.engine.session.LeaveReason#KICK:com.hydrokarbs.engine.session.Lea
 com.hydrokarbs.engine.session.LeaveReason#QUIT:com.hydrokarbs.engine.session.LeaveReason
 com.hydrokarbs.engine.session.LeaveReason#valueOf(java.lang.String):com.hydrokarbs.engine.session.LeaveReason
 com.hydrokarbs.engine.session.LeaveReason#values():[Lcom.hydrokarbs.engine.session.LeaveReason;
-com.hydrokarbs.engine.session.MatchModeConfig#getInt(java.lang.String,int):int
-com.hydrokarbs.engine.session.MatchModeConfig#getString(java.lang.String,java.lang.String):java.lang.String
-com.hydrokarbs.engine.session.MatchModeConfig#getStringList(java.lang.String,java.util.List):java.util.List
-com.hydrokarbs.engine.session.MatchModeConfig#keys(java.lang.String):java.util.List
 com.hydrokarbs.engine.session.MatchModeSelection#equals(java.lang.Object):boolean
 com.hydrokarbs.engine.session.MatchModeSelection#force():boolean
 com.hydrokarbs.engine.session.MatchModeSelection#hashCode():int

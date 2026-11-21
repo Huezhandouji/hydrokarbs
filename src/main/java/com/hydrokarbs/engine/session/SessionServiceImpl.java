@@ -14,7 +14,6 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -64,7 +63,6 @@ public final class SessionServiceImpl implements SessionService {
     private final ModeLookup modes;
     private final WorldPort worlds;
     private final MapRegistry maps;
-    private final Function<String, MatchModeConfig> configSource;
     private final SessionPolicy policy;
     private final String fallbackModeId;
     private final EngineServices engineServices;
@@ -86,7 +84,6 @@ public final class SessionServiceImpl implements SessionService {
         this.modes = builder.modes;
         this.worlds = builder.worlds;
         this.maps = builder.maps;
-        this.configSource = builder.configSource;
         this.policy = builder.policy;
         this.fallbackModeId = builder.fallbackModeId;
         this.engineServices = builder.engineServices;
@@ -252,11 +249,10 @@ public final class SessionServiceImpl implements SessionService {
             future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_MODE, e.getMessage()));
             return future;
         }
-        MatchModeConfig cfg = configSource.apply(mode.id());
         // A3 后半:对全组件表逐个地图适配检查,任何非空 → 拒绝(问题清单进 detail)
         List<String> problems = new ArrayList<>();
         for (Map.Entry<String, MatchMode.ComponentEntry> entry : mode.components().entrySet()) {
-            List<String> issues = entry.getValue().mapCheck().apply(map, cfg);
+            List<String> issues = entry.getValue().mapCheck().apply(map);
             if (issues != null) {
                 for (String issue : issues) {
                     problems.add("组件 " + entry.getKey() + ": " + issue);
@@ -298,7 +294,7 @@ public final class SessionServiceImpl implements SessionService {
             }
         }
         // A6 异步世界准备:先挂占位计划(阻止切换窗口内的并发请求),就绪后由节拍器执行
-        PendingSwitch plan = new PendingSwitch(future, mode, map, cfg,
+        PendingSwitch plan = new PendingSwitch(future, mode, map,
                 payload == null ? Handoff.empty() : payload, target, cause, session.ticks());
         session.setPendingSwitch(plan);
         worlds.acquire(map, session.id())
@@ -411,7 +407,7 @@ public final class SessionServiceImpl implements SessionService {
             }
             // B4 造新实例并两段生效(名册原地位移经入场裁决触发点①)
             MatchModeInstance next = plan.mode.createInstance(
-                    session, plan.map, plan.cfg, plan.world, merged, engineServices);
+                    session, plan.map, plan.world, merged, engineServices);
             next.awakeAll();
             try {
                 next.startAll();
@@ -861,7 +857,6 @@ public final class SessionServiceImpl implements SessionService {
         private ModeLookup modes;
         private WorldPort worlds;
         private MapRegistry maps;
-        private Function<String, MatchModeConfig> configSource;
         private SessionPolicy policy;
         private String fallbackModeId;
         private EngineServices engineServices;
@@ -887,12 +882,6 @@ public final class SessionServiceImpl implements SessionService {
 
         public Builder maps(MapRegistry maps) {
             this.maps = Objects.requireNonNull(maps, "maps");
-            return this;
-        }
-
-        /** 模式配置源(与模式注册表同源;生产 = 配置仓库)。 */
-        public Builder configSource(Function<String, MatchModeConfig> configSource) {
-            this.configSource = Objects.requireNonNull(configSource, "configSource");
             return this;
         }
 
@@ -979,7 +968,6 @@ public final class SessionServiceImpl implements SessionService {
             if (modes == null) missing.append("modes ");
             if (worlds == null) missing.append("worlds ");
             if (maps == null) missing.append("maps ");
-            if (configSource == null) missing.append("configSource ");
             if (policy == null) missing.append("policy ");
             if (fallbackModeId == null) missing.append("fallbackModeId ");   // 空串合法(无效回退语义,31 号),仅 null 缺失
             if (engineServices == null) missing.append("engineServices ");

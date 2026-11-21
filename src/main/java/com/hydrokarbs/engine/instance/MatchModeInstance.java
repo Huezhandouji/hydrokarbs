@@ -34,7 +34,6 @@ import com.hydrokarbs.engine.port.WorldHandle;
 import com.hydrokarbs.engine.session.EndResult;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.HandoffView;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 import com.hydrokarbs.engine.session.MatchModeSelection;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.engine.session.SessionMember;
@@ -65,7 +64,6 @@ public final class MatchModeInstance implements AutoCloseable {
     private final Session session;
     private final MatchMode mode;                   // 只读:模板信息
     private final MapDefinition map;
-    private final MatchModeConfig cfg;
     private final WorldHandle world;                // 世界句柄权威在会话;容器保存仅供装配期
     private final Handoff handoff;
     private final MatchModeInstanceClock clock;
@@ -81,12 +79,11 @@ public final class MatchModeInstance implements AutoCloseable {
     private volatile boolean quarantined;           // 同实例只隔离一次的护栏
 
     /** 由 {@link MatchMode#createInstance} 调用(依赖已校验)。 */
-    public MatchModeInstance(MatchMode mode, Session session, MapDefinition map, MatchModeConfig cfg,
+    public MatchModeInstance(MatchMode mode, Session session, MapDefinition map,
                              WorldHandle world, Handoff handoff, EngineServices engine) {
         this.mode = Objects.requireNonNull(mode, "mode");
         this.session = Objects.requireNonNull(session, "session");
         this.map = Objects.requireNonNull(map, "map");
-        this.cfg = Objects.requireNonNull(cfg, "cfg");
         this.world = world;
         this.handoff = Objects.requireNonNull(handoff, "handoff");
         this.engine = Objects.requireNonNull(engine, "engine");
@@ -333,11 +330,6 @@ public final class MatchModeInstance implements AutoCloseable {
         @Override
         public MapDefinition map() {
             return map;
-        }
-
-        @Override
-        public MatchModeConfig cfg() {
-            return cfg;
         }
 
         @Override

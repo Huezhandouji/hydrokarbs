@@ -75,7 +75,6 @@ class EmptyArenaComponentTest {
                     .modes(modes)
                     .worlds(FakeWorldPort.immediate())
                     .maps(maps)
-                    .configSource(id -> OfflineAssembly.cfg())
                     .policy(SessionPolicy.defaults(SessionPolicy.Topology.ARENA))
                     .fallbackModeId("probe-mode")
                     .engineServices(new EngineServices(noopPlatform()))

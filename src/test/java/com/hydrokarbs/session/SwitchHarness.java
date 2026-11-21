@@ -51,7 +51,7 @@ final class SwitchHarness {
     record WorldClear(World from, World to) {
     }
 
-    final MatchModeRegistry registry = new MatchModeRegistry(id -> OfflineAssembly.cfg());
+    final MatchModeRegistry registry = new MatchModeRegistry();
     final MapRegistry maps;
     final FakeWorldPort worlds;
     final List<Collection<UUID>> relocations = new ArrayList<>();       // 解散传送记录
@@ -156,7 +156,6 @@ final class SwitchHarness {
                 .modes(lookupOverride != null ? lookupOverride : registry)
                 .worlds(worlds)
                 .maps(maps)
-                .configSource(id -> OfflineAssembly.cfg())
                 .policy(SessionPolicy.defaults(SessionPolicy.Topology.ROTATION))
                 .fallbackModeId(fallbackModeId)
                 .engineServices(new EngineServices(platform))
@@ -216,7 +215,7 @@ final class SwitchHarness {
             }
 
             @Override
-            public MatchMode build(com.hydrokarbs.engine.session.MatchModeConfig cfg) {
+            public MatchMode build() {
                 return mode;
             }
         };

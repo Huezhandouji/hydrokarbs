@@ -6,7 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.BiFunction;
+import java.util.function.Function;
 
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
@@ -18,7 +18,6 @@ import com.hydrokarbs.engine.instance.MatchModeInstance;
 import com.hydrokarbs.engine.port.EngineServices;
 import com.hydrokarbs.engine.port.WorldHandle;
 import com.hydrokarbs.engine.session.Handoff;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.map.MapDefinition;
 
@@ -75,10 +74,10 @@ public final class MatchMode {
      * 造实例的唯一入口:先 {@link #verifyDependencies} 再造——任何路径不可能绕过检查。
      * 容器(1.3)按描述符表造组件并构造期注入服务集。
      */
-    public MatchModeInstance createInstance(Session session, MapDefinition map, MatchModeConfig cfg,
+    public MatchModeInstance createInstance(Session session, MapDefinition map,
                                             WorldHandle world, Handoff handoff, EngineServices engine) {
         verifyDependencies();
-        return new MatchModeInstance(this, session, map, cfg, world, handoff, engine);
+        return new MatchModeInstance(this, session, map, world, handoff, engine);
     }
 
     // ── 只读访问器(短名,非 JavaBean 的 getXxx;★22 方法集按这些名字冻结) ──
@@ -149,7 +148,7 @@ public final class MatchMode {
             Class<? extends MatchModeComponent> providedType,
             List<Class<? extends MatchModeComponent>> requiredTypes,
             List<Class<? extends MatchModeComponent>> optionalTypes,
-            BiFunction<MapDefinition, MatchModeConfig, List<String>> mapCheck) {
+            Function<MapDefinition, List<String>> mapCheck) {
     }
 
     /** 聚合根 Builder:唯一装配入口(声明序 = 入表序)。 */

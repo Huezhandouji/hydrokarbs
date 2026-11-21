@@ -29,9 +29,6 @@ final class PendingSwitch {
     /** 目标地图(A3 冻结)。 */
     final MapDefinition map;
 
-    /** 目标模式的只读配置视图。 */
-    final MatchModeConfig cfg;
-
     /** 外部交接载荷(B3 与旧实例自报合并,external 覆盖)。 */
     final Handoff payload;
 
@@ -54,12 +51,11 @@ final class PendingSwitch {
     volatile boolean aborted;
 
     PendingSwitch(CompletableFuture<SwitchResult> future, MatchMode mode, MapDefinition map,
-                  MatchModeConfig cfg, Handoff payload, MatchModeSelection selection,
+                  Handoff payload, MatchModeSelection selection,
                   EndResult cause, long initiatedAtTick) {
         this.future = future;
         this.mode = mode;
         this.map = map;
-        this.cfg = cfg;
         this.payload = payload;
         this.selection = selection;
         this.cause = cause;

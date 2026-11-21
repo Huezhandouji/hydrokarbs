@@ -8,7 +8,6 @@ import com.hydrokarbs.engine.instance.Participant;
 import com.hydrokarbs.engine.session.EndResult;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.HandoffView;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 import com.hydrokarbs.engine.session.MatchModeSelection;
 import com.hydrokarbs.engine.event.MatchModeInstanceEventPort;
 import com.hydrokarbs.map.MapDefinition;
@@ -36,9 +35,6 @@ public interface MatchModeInstancePort {
 
     /** 本次运行的地图。 */
     MapDefinition map();
-
-    /** 本次运行的模式参数(只读配置视图)。 */
-    MatchModeConfig cfg();
 
     /** 实例事件端口:发布 / 订阅(订阅随组件 stop 自动回收)。 */
     MatchModeInstanceEventPort events();

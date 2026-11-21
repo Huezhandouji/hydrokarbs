@@ -31,7 +31,6 @@ import com.hydrokarbs.engine.mode.MatchModeMetadata;
 import com.hydrokarbs.engine.mode.MatchModeProvider;
 import com.hydrokarbs.engine.mode.MatchModeRegistry;
 import com.hydrokarbs.engine.port.MatchModeInstanceServices;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 import com.hydrokarbs.map.MapDefinition;
 import com.hydrokarbs.testkit.MapTestKit;
 import com.hydrokarbs.testkit.TestComponent;
@@ -70,14 +69,8 @@ class MatchModeRegistryTest {
             public void close() {
             }
         });
-        // 配置源:全回落缺省(装载链已由 ConfigRepositoryTest 覆盖,此处只测注册闸)
-        MatchModeConfig fallback = new MatchModeConfig() {
-            @Override public int getInt(String path, int def) { return def; }
-            @Override public String getString(String path, String def) { return def; }
-            @Override public List<String> getStringList(String path, List<String> def) { return def; }
-            @Override public List<String> keys(String section) { return List.of(); }
-        };
-        registry = new MatchModeRegistry(id -> fallback, logger);
+        // 配置源已退场(装载链由 ConfigRepositoryTest 覆盖,此处只测注册闸)
+        registry = new MatchModeRegistry(logger);
     }
 
     // ── 假工厂 ───────────────────────────────────────────────────
@@ -92,7 +85,7 @@ class MatchModeRegistryTest {
             }
 
             @Override
-            public MatchMode build(MatchModeConfig cfg) {
+            public MatchMode build() {
                 MatchMode.Builder builder = new MatchMode.Builder(id)
                         .mapTags(mapTags)
                         .metadata(MatchModeMetadata.addTo(new AttributeBag.Builder(), false, 0, 100).build());

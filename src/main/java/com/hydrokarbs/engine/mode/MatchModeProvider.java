@@ -1,7 +1,5 @@
 package com.hydrokarbs.engine.mode;
 
-import com.hydrokarbs.engine.session.MatchModeConfig;
-
 /**
  * 模式 SPI 工厂接口(07-公共API §7.2;13-扩展步骤 §13.4):注册工厂而非成品。
  * 聚合根 {@link MatchMode} 是 final 类,Builder 即声明语言,本接口即 SPI;
@@ -20,6 +18,6 @@ public interface MatchModeProvider {
     /** 模式 id(注册表唯一键)。 */
     String id();
 
-    /** 用给定配置造聚合根(每模式一份 {@code modes/<id>.yml} 视图)。 */
-    MatchMode build(MatchModeConfig cfg);
+    /** 造聚合根(聚合根由框架无参 build 产出;模式参数由提供方自读自管)。 */
+    MatchMode build();
 }

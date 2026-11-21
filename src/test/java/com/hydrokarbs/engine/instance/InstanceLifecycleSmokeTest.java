@@ -25,7 +25,6 @@ import com.hydrokarbs.engine.port.EngineServices;
 import com.hydrokarbs.engine.port.MatchModeInstanceServices;
 import com.hydrokarbs.engine.port.PlatformPort;
 import com.hydrokarbs.engine.session.EndResult;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SessionMember;
@@ -166,40 +165,12 @@ class InstanceLifecycleSmokeTest {
         return builder.build();
     }
 
-    /** 全回落缺省配置(2.2 接口扩员后的具名假实现)。 */
-    private static final class FallbackConfig implements MatchModeConfig {
-
-        @Override
-        public int getInt(String path, int def) {
-            return def;
-        }
-
-        @Override
-        public String getString(String path, String def) {
-            return def;
-        }
-
-        @Override
-        public List<String> getStringList(String path, List<String> def) {
-            return def;
-        }
-
-        @Override
-        public List<String> keys(String section) {
-            return List.of();
-        }
-    }
-
-    private static MatchModeConfig cfg() {
-        return new FallbackConfig();
-    }
-
     private static MapDefinition map() {
         return new MapDefinition(java.nio.file.Path.of("map1"), AttributeBag.empty());
     }
 
     private static MatchModeInstance instance(MatchMode mode, RecordingSession session, FakePlatform platform) {
-        return mode.createInstance(session, map(), cfg(), null,
+        return mode.createInstance(session, map(), null,
                 com.hydrokarbs.engine.session.Handoff.empty(), new EngineServices(platform));
     }
 

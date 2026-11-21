@@ -677,13 +677,12 @@ class WorldRefCountTest {
         MapRegistry maps = new MapRegistry();
         MapTestKit.registered(maps, declarations, "late_e2e", Set.of("common"));
         MapDefinition mapDef = maps.byId("late_e2e").orElseThrow();
-        MatchModeRegistry modes = new MatchModeRegistry(id -> OfflineAssembly.cfg());
+        MatchModeRegistry modes = new MatchModeRegistry();
         modes.register(SwitchHarness.fixedProvider(SwitchHarness.mode("late_m", 0, 100)));
         SessionServiceImpl service = new SessionServiceImpl.Builder()
                 .modes(modes)
                 .worlds(rig.port)
                 .maps(maps)
-                .configSource(id -> OfflineAssembly.cfg())
                 .policy(SessionPolicy.defaults(SessionPolicy.Topology.ROTATION))
                 .fallbackModeId("")
                 .engineServices(new EngineServices(new OfflineAssembly.FakePlatform()))

@@ -9,7 +9,6 @@ import com.hydrokarbs.engine.instance.MatchModeInstanceView;
 import com.hydrokarbs.engine.port.MatchModeInstanceServices;
 import com.hydrokarbs.engine.session.EndResult;
 import com.hydrokarbs.engine.session.Handoff;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 import com.hydrokarbs.engine.port.SessionView;
 import com.hydrokarbs.map.MapDefinition;
 
@@ -99,11 +98,6 @@ public final class EndGateComponent extends MatchModeComponent {
         @Override
         public <T extends MatchModeComponent> T component(Class<T> type) {
             return svc().components().get(type);
-        }
-
-        @Override
-        public MatchModeConfig cfg() {
-            return svc().self().cfg();
         }
 
         @Override

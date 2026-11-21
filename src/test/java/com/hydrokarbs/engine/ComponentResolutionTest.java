@@ -22,7 +22,6 @@ import com.hydrokarbs.engine.mode.MatchModeMetadata;
 import com.hydrokarbs.engine.port.MatchModeInstanceServices;
 import com.hydrokarbs.engine.port.PlatformPort;
 import com.hydrokarbs.engine.session.Handoff;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SessionPolicy;
@@ -129,7 +128,6 @@ class ComponentResolutionTest {
                 new Session(new SessionSpec(new SessionId("s1"), "resolve-probe", List.of()),
                         SessionPolicy.defaults(SessionPolicy.Topology.ROTATION)),
                 new MapDefinition(java.nio.file.Path.of("map1"), AttributeBag.empty()),
-                com.hydrokarbs.testkit.OfflineAssembly.cfg(),
                 null,
                 Handoff.empty(),
                 new com.hydrokarbs.engine.port.EngineServices(new NullPlatform()));

@@ -23,7 +23,6 @@ import com.hydrokarbs.engine.port.EngineServices;
 import com.hydrokarbs.engine.port.MatchModeInstanceServices;
 import com.hydrokarbs.engine.port.PlatformPort;
 import com.hydrokarbs.engine.session.Handoff;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SessionPolicy;
@@ -36,31 +35,6 @@ import com.hydrokarbs.map.MapDefinition;
  * (逆序且异常不中断)。
  */
 class CleanupResilienceTest {
-
-    /** 全回落缺省配置(2.2 接口扩员后的具名假实现)。 */
-    private static final class FallbackConfig implements MatchModeConfig {
-
-        @Override
-        public int getInt(String path, int def) {
-            return def;
-        }
-
-        @Override
-        public String getString(String path, String def) {
-            return def;
-        }
-
-        @Override
-        public List<String> getStringList(String path, List<String> def) {
-            return def;
-        }
-
-        @Override
-        public List<String> keys(String section) {
-            return List.of();
-        }
-    }
-
 
     /** 收集 WARN 及以上日志的假 Handler。 */
     static final class CapturingHandler extends Handler {
@@ -169,7 +143,7 @@ class CleanupResilienceTest {
         session.roster().join(UUID.randomUUID(), 1L);
         MatchModeInstance instance = mode.createInstance(session,
                 new MapDefinition(java.nio.file.Path.of("map1"), AttributeBag.empty()),
-                new FallbackConfig(), null, Handoff.empty(), new EngineServices(new NullPlatform()));
+                null, Handoff.empty(), new EngineServices(new NullPlatform()));
 
         instance.awakeAll();
         instance.startAll();

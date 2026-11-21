@@ -10,7 +10,6 @@ import com.hydrokarbs.engine.event.MatchModeInstanceEvent;
 import com.hydrokarbs.engine.port.MatchModeInstanceServices;
 import com.hydrokarbs.engine.session.EndResult;
 import com.hydrokarbs.engine.session.Handoff;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 import com.hydrokarbs.map.MapDefinition;
 
 /**
@@ -112,7 +111,7 @@ public final class ProbeComponent extends MatchModeComponent {
         }
 
         @Override
-        public List<String> checkMap(MapDefinition map, MatchModeConfig cfg) {
+        public List<String> checkMap(MapDefinition map) {
             return mapCheckIssues;
         }
     }

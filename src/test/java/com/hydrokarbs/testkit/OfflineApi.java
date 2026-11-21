@@ -78,7 +78,7 @@ public final class OfflineApi {
             public void close() {
             }
         });
-        this.modes = new MatchModeRegistry(id -> OfflineAssembly.cfg(), logger);
+        this.modes = new MatchModeRegistry(logger);
         for (MatchMode mode : modeFactories) {
             modes.register(fixedProvider(mode));
         }
@@ -89,7 +89,6 @@ public final class OfflineApi {
                 .modes(modes)
                 .worlds(worlds)
                 .maps(maps)
-                .configSource(id -> OfflineAssembly.cfg())
                 .policy(SessionPolicy.defaults(SessionPolicy.Topology.ARENA))
                 .fallbackModeId("")                            // 基座惰性回退:空串 = 无效回退(SEVERE + 解散,31 号)
                 .engineServices(new EngineServices(new OfflineAssembly.FakePlatform()))
@@ -154,7 +153,7 @@ public final class OfflineApi {
             }
 
             @Override
-            public MatchMode build(com.hydrokarbs.engine.session.MatchModeConfig cfg) {
+            public MatchMode build() {
                 return mode;
             }
         };

@@ -15,7 +15,6 @@ import com.hydrokarbs.engine.port.EngineServices;
 import com.hydrokarbs.engine.port.PlatformPort;
 import com.hydrokarbs.engine.session.EndResult;
 import com.hydrokarbs.engine.session.Handoff;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SessionMember;
@@ -25,7 +24,7 @@ import com.hydrokarbs.map.MapDefinition;
 
 /**
  * 离线装配工具(施工计划 1.5「离线装配的最小假件清单」,test 源集):
- * 测试地图、Map 背后的模式参数测试实现、会话测试桩、假平台、模式拼装便捷口。
+ * 测试地图、会话测试桩、假平台、模式拼装便捷口。
  * 全部只依赖引擎公开面;零 Bukkit import(Plugin 位置以全限定名返回 null)。
  */
 public final class OfflineAssembly {
@@ -40,40 +39,6 @@ public final class OfflineAssembly {
      */
     public static MapDefinition map() {
         return new MapDefinition(java.nio.file.Path.of("test_map"), AttributeBag.empty());
-    }
-
-    /** Map 背后的模式参数测试实现(缺路径回落 def;2.2 扩员后的具名假实现)。 */
-    public static MatchModeConfig cfg(Map<String, Integer> values) {
-        return new MapConfig(values);
-    }
-
-    /** 全回落缺省的模式参数。 */
-    public static MatchModeConfig cfg() {
-        return new MapConfig(Map.of());
-    }
-
-    /** 整数表背后的最小配置视图(只实现取值族,keys 恒空——测试不消费节键)。 */
-    private record MapConfig(Map<String, Integer> values) implements MatchModeConfig {
-
-        @Override
-        public int getInt(String path, int def) {
-            return values.getOrDefault(path, def);
-        }
-
-        @Override
-        public String getString(String path, String def) {
-            return def;
-        }
-
-        @Override
-        public List<String> getStringList(String path, List<String> def) {
-            return def;
-        }
-
-        @Override
-        public List<String> keys(String section) {
-            return List.of();
-        }
     }
 
     /** 记录结束请求的会话测试桩(覆写非 final 方法)。 */
@@ -148,6 +113,6 @@ public final class OfflineAssembly {
 
     /** 造实例(真容器;awakeAll/startAll 为包私有,调用方须在 engine.instance 包)。 */
     public static MatchModeInstance instance(MatchMode mode, RecordingSession session, FakePlatform platform) {
-        return mode.createInstance(session, map(), cfg(), null, Handoff.empty(), new EngineServices(platform));
+        return mode.createInstance(session, map(), null, Handoff.empty(), new EngineServices(platform));
     }
 }

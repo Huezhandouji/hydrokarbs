@@ -61,7 +61,6 @@ import com.hydrokarbs.api.view.SessionInfo;
 import com.hydrokarbs.map.MapDefinition;
 import com.hydrokarbs.map.MapRegistry;
 import com.hydrokarbs.testkit.MapTestKit;
-import com.hydrokarbs.testkit.OfflineAssembly;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -94,8 +93,8 @@ class HydrokarbsApiImplTest {
 
     @BeforeEach
     void setUp() {
-        // 配置源全回落缺省(复用 testkit 手法;装载链已由 ConfigRepositoryTest 覆盖)
-        modeRegistry = new MatchModeRegistry(id -> OfflineAssembly.cfg());
+        // 配置源已退场(装载链已由 ConfigRepositoryTest 覆盖)
+        modeRegistry = new MatchModeRegistry();
         // 地图目录(★v1.8 去模板根:无参构造;造数走 MapTestKit,世界目录由用例先落盘)
         mapRegistry = new MapRegistry();
         fakeService = new FakeSessionService();
@@ -405,7 +404,7 @@ class HydrokarbsApiImplTest {
             }
 
             @Override
-            public MatchMode build(com.hydrokarbs.engine.session.MatchModeConfig cfg) {
+            public MatchMode build() {
                 return new MatchMode.Builder(id)
                         .displayName(Component.text("竞技", NamedTextColor.RED))
                         .description(List.of(Component.text("第一行", NamedTextColor.RED),

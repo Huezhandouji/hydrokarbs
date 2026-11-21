@@ -10,7 +10,6 @@ import com.hydrokarbs.engine.AttributeBag;
 import com.hydrokarbs.engine.mode.MatchMode;
 import com.hydrokarbs.engine.mode.MatchModeMetadata;
 import com.hydrokarbs.engine.mode.MatchModeProvider;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 
 /**
  * 第三方模式工厂:只有 Builder 声明,零生命周期代码(§13.4 落地版)。模式即产品:
@@ -18,7 +17,7 @@ import com.hydrokarbs.engine.session.MatchModeConfig;
  * 去向的结束回落 {@code session.fallback-mode}(★v1.13),以外部 switch 为主用法。
  * meta 词料键:recordsHistory=false + 人数窗 1~16(经 {@link MatchModeMetadata}
  * 约定键);mapTags 用中性 tag {@code demo}
- * (按 tags 交集解析,§12.2);配置随框架不随插件(缺文件按空配置构建,§15.2)。
+ * (按 tags 交集解析,§12.2);模式参数(若有)由提供方自读自管;框架不供给配置。
  */
 public final class TheirModeFactory implements MatchModeProvider {
 
@@ -31,7 +30,7 @@ public final class TheirModeFactory implements MatchModeProvider {
     }
 
     @Override
-    public MatchMode build(MatchModeConfig cfg) {
+    public MatchMode build() {
         return new MatchMode.Builder(id())
                 .displayName(Component.text("Their Mode"))
                 .icon(Material.BELL)

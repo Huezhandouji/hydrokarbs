@@ -101,7 +101,8 @@ public interface HydrokarbsApi {
 
     /**
      * 注册模式工厂(★v1.6):<b>注册工厂,不是注册成品</b>(§13.4)——聚合根由框架
-     * 以自己的配置源 {@code build(cfg)} 产出,工厂不持成品状态。注册闸(build →
+     * {@code build()} 产出(★v1.17/35 号:无参 build,模式参数由提供方自读自管),
+     * 工厂不持成品状态。注册闸(build →
      * verifyDependencies → id 查重)<b>全响亮</b>(坏声明/重复 id 原样抛;注册失败 =
      * 拒载信号);成功返回快照并进 {@link #modes()} 目录。{@code provider} 归属簿记:
      * {@link #unregisterMode} 只能摘自己注册的 id。主线程调用。

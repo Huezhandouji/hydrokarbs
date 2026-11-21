@@ -14,7 +14,6 @@ import com.hydrokarbs.engine.port.SessionView;
 import com.hydrokarbs.engine.session.EndResult;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.HandoffView;
-import com.hydrokarbs.engine.session.MatchModeConfig;
 import com.hydrokarbs.engine.session.MatchModeSelection;
 import com.hydrokarbs.map.MapDefinition;
 
@@ -41,15 +40,6 @@ public final class FakeSelfPort implements MatchModeInstancePort {
     public final MatchModeInstanceEventBus bus = new MatchModeInstanceEventBus();
 
     private final Handoff handoff = Handoff.empty();
-    private final MatchModeConfig cfg;
-
-    public FakeSelfPort() {
-        this(OfflineAssembly.cfg());
-    }
-
-    public FakeSelfPort(MatchModeConfig cfg) {
-        this.cfg = cfg;
-    }
 
     /** 推进一拍并返回新值(镜像容器的时钟行为:先推进、后派发)。 */
     public int advanceTick() {
@@ -79,11 +69,6 @@ public final class FakeSelfPort implements MatchModeInstancePort {
     @Override
     public MapDefinition map() {
         return null;
-    }
-
-    @Override
-    public MatchModeConfig cfg() {
-        return cfg;
     }
 
     @Override

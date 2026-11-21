@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -14,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import com.hydrokarbs.engine.mode.MatchMode;
 import com.hydrokarbs.engine.mode.MatchModeMetadata;
 import com.hydrokarbs.engine.mode.MatchModeProvider;
-import com.hydrokarbs.testkit.OfflineAssembly;
 
 /**
  * 出厂空模式工厂(★v1.13/31 号):id=limbo、零组件、空 mapTags(通配)、
@@ -23,13 +21,13 @@ import com.hydrokarbs.testkit.OfflineAssembly;
  */
 class EmptyMatchModeFactoryTest {
 
-    /** 形状断言:build 忽略 cfg(带值配置喂入亦不改变形状),零组件 + 通配 + 全开人数窗。 */
+    /** 形状断言:无参 build 产零组件 + 通配 + 全开人数窗(零配置面)。 */
     @Test
     void buildsZeroComponentWildcardModeWithOpenWindowMeta() {
         EmptyMatchModeFactory factory = new EmptyMatchModeFactory();
         assertEquals("limbo", factory.id(), "id = limbo(31 号;empty 与 Java 惯用词碰撞不可入禁词表)");
 
-        MatchMode mode = factory.build(OfflineAssembly.cfg(Map.of("anything", 1)));   // cfg 被忽略
+        MatchMode mode = factory.build();
         assertEquals("limbo", mode.id());
         assertTrue(mode.components().isEmpty(), "零组件表(占位模式无玩法行为)");
         assertTrue(mode.mapTags().isEmpty(), "mapTags 空 = 通配任意地图(31 号决策 B)");
