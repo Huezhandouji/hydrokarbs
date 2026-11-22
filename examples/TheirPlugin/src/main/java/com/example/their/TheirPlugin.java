@@ -5,7 +5,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -27,7 +26,6 @@ import com.hydrokarbs.api.SessionEventView;
 import com.hydrokarbs.api.SessionHandle;
 import com.hydrokarbs.api.SessionRecipe;
 import com.hydrokarbs.api.view.MapInfo;
-import com.hydrokarbs.engine.AttributeBag;
 import com.hydrokarbs.engine.component.SessionComponent;
 import com.hydrokarbs.engine.session.JoinResult;
 import com.hydrokarbs.engine.session.LeaveReason;
@@ -36,32 +34,35 @@ import com.hydrokarbs.map.MapDefinition;
 /**
  * 第三方消费样例插件(13-扩展步骤 §13.4/§13.10/§13.11 落地版):真实消费
  * {@link HydrokarbsApi} 面——成员操作、事件订阅、SessionRecipe 建会话(模式经
- * 自持工厂直传,★v1.18/36 号)、注册式地图(解包到本插件数据目录,★v1.8)、
- * 会话组件显式注册(★v1.6;模式注册面随 ★v1.18/36 号退场)、api 缺席拒载
+ * 自持工厂直传,★v1.18/36 号;会话组件配方直传,★v1.19/37 号)、注册式地图
+ * (解包到本插件数据目录,★v1.8)、api 缺席拒载
  * (版本协商面已于 ★v1.14/32 号退场)、句柄只在实例字段(14.38)、禁 shade 断言
  * (14.35);外部能力 = 会话组件桥接({@link TheirSessionComponent})。
  *
  * <p><b>onEnable 固定顺序</b>(§13.4/§13.11):首行查 api 在场(缺席即拒载)→
- * 会话组件显式注册(收录闸响亮抛 = 拒载信号)→ 解包模板 →
- * 构造声明 → registerMap → 订阅事件 → 注册命令(★v1.18/36 号:模式注册步骤
- * 随注册机制退场——工厂自持字段直传,工厂产出坏模板改由建会话前置校验响亮抛,
- * fail-fast 契约不变)。玩家可控串一律
+ * 解包模板 → 构造声明 → registerMap → 订阅事件 → 注册命令(★v1.18/36 号:模式
+ * 注册步骤随注册机制退场——工厂自持字段直传,工厂产出坏模板改由建会话前置校验
+ * 响亮抛,fail-fast 契约不变;★v1.19/37 号:会话组件贡献注册步骤随通道一退场
+ * ——组件经 {@code SessionRecipe#extraComponents} 配方直传,坏声明同样由建会话
+ * 装配闸响亮拒)。玩家可控串一律
  * {@code Component.text(...)},不过 MiniMessage。
- * <b>卸载善后(14.38)</b>:句柄显式 close;地图/贡献显式反注册(正用摘除被拒
+ * <b>卸载善后(14.38)</b>:句柄显式 close;地图显式反注册(正用摘除被拒
  * = 保留,20-D4;框架侧兜底仍在,显式反注册是防御性纪律;★v1.18/36 号:模式
- * 反注册随注册机制退场,自持工厂无需善后)。
+ * 反注册随注册机制退场,自持工厂无需善后;★v1.19/37 号:会话组件贡献反注册随
+ * 通道一退场,配方件随会话生灭、无需善后)。
  */
 public final class TheirPlugin extends JavaPlugin {
 
-    /** 注册式地图 id(= 声明目录名,路径派生 id 的目录段;模板随本 jar 分发)。 */
+    /** 注册式地图 id(★v1.20 显式声明,不再由目录名派生;模板随本 jar 分发)。 */
     static final String MAP_ID = "their_arena";
     /** 模板资源根(jar 内资源路径;解包目标 = 本插件数据目录 maps/<id>/,★v1.8 路径直交)。 */
     private static final String TEMPLATE_RESOURCE_ROOT = "maps/templates/" + MAP_ID;
     /** 根命令(自有命令树;plugin.yml 不写 commands: 段——Brigadier 注册)。 */
     private static final String ROOT_COMMAND = "their";
     /**
-     * D14 通道一:全局默认贡献(★v1.6 显式注册;所有新会话合并)。Spec 常量
-     * 共享跨会话互不串改由 Snapshot 结构保证(收录表 freeze 副作用注)。
+     * 配方直传(★v1.19/37 号):单次贡献的会话组件声明({@code SessionRecipe#extraComponents}
+     * 建会话时点直传,装配闸响亮拒组件 id 查重/缺必需依赖;原全局默认贡献通道一
+     * 已随本号退场)。Spec 常量共享跨会话互不串改由 Snapshot 结构保证。
      * 包私有:守卫用例(TheirPluginGuardsTest)直读断言。
      */
     static final List<SessionComponent.Specification<?>> SESSION_COMPONENT_SPECS =
@@ -85,12 +86,6 @@ public final class TheirPlugin extends JavaPlugin {
             setEnabled(false);
             return;
         }
-        // ★v1.6 显式注册(注册声明,不是注册成品;§13.4 步骤 2;D14 通道一):
-        // 收录闸响亮抛(组件 id 查重/必需依赖)——异常上抛 = onEnable 失败 = 拒载信号。
-        // ★v1.18/36 号:模式注册步骤随注册机制退场——工厂自持(见 phaseFactory 字段),
-        // 建会话/切换直传;工厂产出坏模板 = createSession 前置校验响亮抛(fail-fast
-        // 契约不变,拒载信号移至建会话时点)
-        api.registerSessionComponents(this, SESSION_COMPONENT_SPECS);
         registerTheirArenaMap();            // ★v1.2:解包 → 构造声明 → registerMap(14.39)
         subscribeSessionEvents();           // D3:句柄存实例字段
         registerCommands();                 // 自有 Brigadier 命令树
@@ -110,8 +105,8 @@ public final class TheirPlugin extends JavaPlugin {
                 getLogger().warning("Map removal refused, map kept: "
                         + refused.getMessage());
             }
-            api.unregisterSessionComponents(this);        // 镜像 unregisterMap 纪律(幂等;兜底仍存在)
             // ★v1.18/36 号:模式反注册步骤随注册机制退场——模式无收录条目,自持工厂无需善后
+            // ★v1.19/37 号:会话组件贡献反注册随通道一退场——配方件随会话生灭,无需善后
         }
         api = null;
     }
@@ -143,10 +138,10 @@ public final class TheirPlugin extends JavaPlugin {
                 worldDir.resolve("level.properties"));
         extractTemplate(TEMPLATE_RESOURCE_ROOT + "/region/placeholder.txt",
                 worldDir.resolve("region").resolve("placeholder.txt"));
-        // ② 构造声明(★v1.8 两参新形状:路径 + 词料容器;纯静态值,代码构造
-        //    合法——13 §13.11 步骤 3,声明走 yml 亦可;标签进 MapDefinition.TAGS 词料键)
-        MapDefinition map = new MapDefinition(worldDir,
-                new AttributeBag.Builder().put(MapDefinition.TAGS, Set.of("demo")).build());
+        // ② 构造声明(★v1.20 显式 id 两参便利构造:id + 世界目录路径,缺省策略
+        //    REUSE_DIRTY;纯静态值,代码构造合法——13 §13.11 步骤 3,声明走 yml 亦可;
+        //    地图词料/标签机制已退场,两参直传即完整声明)
+        MapDefinition map = new MapDefinition(MAP_ID, worldDir);
         // ③ 注册(注册期校验:世界目录存在性带绝对路径/id 查重点名先到者——缺失响亮抛,
         //    20-D3;本样例按设计让异常上抛 = 拒载信号,onEnable 失败即插件禁用)
         MapInfo info = api.registerMap(this, map);
@@ -229,7 +224,11 @@ public final class TheirPlugin extends JavaPlugin {
     }
 
     /**
-     * D14 通道二:SessionRecipe 单次建会话(查重/缺依赖响亮拒,装配期失败就地提示)。
+     * 配方直传(★v1.19/37 号):SessionRecipe 单次建会话——会话组件声明
+     * (SESSION_COMPONENT_SPECS)经 {@code extraComponents} 一并直传(查重/缺依赖
+     * 响亮拒,装配期失败就地提示;便捷工厂 {@code of} 不携组件且 37 号 D7 不增
+     * 便捷面,故走 record 构造器;mapId 为 null 视同未钉图,{@code Optional.ofNullable}
+     * 口径与 {@code of} 一致)。
      * ★v1.15/33 号:createSession 返回句柄。★v1.18/36 号:模式经自持 {@code phaseFactory}
      * 直传,命令树两形态 = {@code /their recipe [mapId]}(phaseId 参数节点随注册表
      * 查 id 口径一同退场;mapId 空 = 未钉图)。
@@ -237,9 +236,10 @@ public final class TheirPlugin extends JavaPlugin {
     private int recipeCommand(CommandContext<CommandSourceStack> ctx, String mapId) {
         Player player = (Player) ctx.getSource().getSender();
         try {
-            SessionHandle handle = api.createSession(SessionRecipe.of(phaseFactory, mapId));
+            SessionHandle handle = api.createSession(new SessionRecipe(phaseFactory,
+                    Optional.ofNullable(mapId), List.of(), SESSION_COMPONENT_SPECS));
             player.sendMessage(Component.text("会话已创建: " + handle.sessionId()
-                    + "(随 dissolve 全灭;D14 通道二)", NamedTextColor.GREEN));
+                    + "(随 dissolve 全灭;配方直传,★v1.19/37 号)", NamedTextColor.GREEN));
             return 1;
         } catch (RuntimeException rejected) {
             player.sendMessage(Component.text("建会话被拒(响亮失败): " + rejected.getMessage(),

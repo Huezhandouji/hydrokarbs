@@ -202,6 +202,30 @@ public final class SessionServiceImpl implements SessionService {
         return List.copyOf(sessions.values());
     }
 
+    // ── SessionService:运行期附着(★v1.19/37 号;ADR-0025;D12) ──────────
+
+    /**
+     * ★v1.19/37 号运行期附着(§3.8;D12:创建期配方装配之外的唯一运行期进入点;
+     * 句柄侧现解析后携 {@code Session} 调入,会话已消亡在解析点抛):窗口守卫
+     * 「仅 {@code RUNNING} 且无挂起切换」(写法对齐既有所有权判据——create 首切
+     * 回调同款;已裁决:ENDING 不放行)不过 → {@link IllegalStateException} 点名
+     * 会话;过闸后组件 id 推导复用 {@link #deriveComponentId}(单一落点,不新增
+     * 第二处推导),预检/造件/隔离语义全在注册表 {@code attach}(零落地预检 +
+     * awake/start 逐钩 D9 隔离,会话不解散)。主线程同步;engine 内部口,永不
+     * 导出(★49)。
+     */
+    @Override
+    public void addSessionComponent(Session session, SessionComponent.Specification<?> spec) {
+        Objects.requireNonNull(session, "session");
+        Objects.requireNonNull(spec, "spec");
+        // 所有权判据(与 create 首切回调同款):RUNNING 且无挂起计划才受理附着
+        if (session.state() != SessionState.RUNNING || session.pendingSwitch() != null) {
+            throw new IllegalStateException("会话 " + session.id().value() + " 不在 RUNNING 常态(当前 "
+                    + session.state() + (session.pendingSwitch() != null ? ",有切换排队" : "") + "),拒绝运行期附着会话组件");
+        }
+        session.sessionComponents().attach(deriveComponentId(spec), spec);
+    }
+
     // ── SessionService:切换(公共入口 = 外部调用,触发来源①) ──────────
 
     @Override
@@ -247,10 +271,11 @@ public final class SessionServiceImpl implements SessionService {
         }
         // A2 能力校验已随能力标签机制退场(★v1.7/25 号):外部能力硬依赖改由会话组件
         // 桥接表达(类型化声明 + 装配闸 + 运行期隔离),同步段自此无字符串校验步。
-        // A3 地图解析(指定地图用之;否则按模式标签挑一张,最小实现取装载序第一张)
+        // A3 地图解析(指定地图用之;否则按会话地图池过滤,最小实现取装载序第一张;
+        // ★v1.20:模式标签过滤随地图词料退场,候选不再经模式侧裁剪)
         MapDefinition map;
         try {
-            map = resolveMap(session, phase, target);
+            map = resolveMap(session, target);
         } catch (PrecheckFailure e) {
             future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_PHASE, e.getMessage()));
             return future;
@@ -331,9 +356,10 @@ public final class SessionServiceImpl implements SessionService {
         session.events().publish(SessionEvent.PhaseSwitchStarted.of(session.id(), fromPhase, plan.phase.id()));
     }
 
-    /** A3 地图解析:指定地图用之;否则按模式标签 × 会话地图池过滤(空 mapTags = 通配,
-     *  单一判据经 MatchPhase#matchesMapTags,31 号决策 B);空集拒绝,非空取装载序第一张。 */
-    private MapDefinition resolveMap(Session session, MatchPhase phase, MatchPhaseSelection target) {
+    /** A3 地图解析:指定地图用之;否则候选 = 全目录 ∩(地图池非空时)会话地图池
+     *  (★v1.20:模式标签过滤随地图词料退场删除,原 31 号决策 B 表述随之退场);
+     *  空集拒绝,非空取装载序第一张。 */
+    private MapDefinition resolveMap(Session session, MatchPhaseSelection target) {
         if (target.mapId().isPresent()) {
             String mapId = target.mapId().get();
             MapDefinition specified = maps.byId(mapId).orElse(null);
@@ -345,17 +371,13 @@ public final class SessionServiceImpl implements SessionService {
         List<String> pool = session.spec().mapPool();
         List<MapDefinition> candidates = new ArrayList<>();
         for (MapDefinition candidate : maps.all()) {
-            if (!phase.matchesMapTags(candidate)) {
-                continue;
-            }
             if (!pool.isEmpty() && !pool.contains(candidate.id())) {
                 continue;
             }
             candidates.add(candidate);
         }
         if (candidates.isEmpty()) {
-            throw new PrecheckFailure("无可用地图: 模式标签 " + phase.mapTags()
-                    + (pool.isEmpty() ? "" : ",会话地图池 " + pool));
+            throw new PrecheckFailure("无可用地图" + (pool.isEmpty() ? "" : ": 会话地图池 " + pool));
         }
         return candidates.get(0);       // 最小实现:装载序第一张(自动挑图的占位策略)
     }

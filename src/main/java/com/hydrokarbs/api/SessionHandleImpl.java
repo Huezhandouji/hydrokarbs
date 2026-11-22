@@ -8,6 +8,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
 import com.hydrokarbs.api.view.SessionInfo;
+import com.hydrokarbs.engine.component.SessionComponent;
 import com.hydrokarbs.engine.instance.MatchPhaseInstance;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.JoinResult;
@@ -18,6 +19,7 @@ import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SessionMember;
 import com.hydrokarbs.engine.session.SessionService;
 import com.hydrokarbs.engine.session.SwitchResult;
+import org.jetbrains.annotations.NotNull;
 
 /**
  * {@link SessionHandle} 实现体(★v1.15/33 号;ADR-0021,包私有):不可变定位器——
@@ -94,6 +96,17 @@ final class SessionHandleImpl implements SessionHandle {
             }
         });
         return future;
+    }
+
+    @Override
+    public void addSessionComponent(@NotNull SessionComponent.Specification<?> spec) {
+        Objects.requireNonNull(spec, "spec");
+        // 句柄既有委托路径(★v1.19/37 号 §3):现解析 → 委托 SessionService(engine
+        // 内部面,★49 不导出);窗口守卫/预检三步/单件落地全在 SessionServiceImpl,
+        // 本层零业务分支(主线程同步口径同 join/leave)。
+        Session session = service.session(id).orElseThrow(() -> new IllegalStateException(
+                "会话不存在: " + id.value() + "(已消亡,拒绝附着会话组件)"));
+        service.addSessionComponent(session, spec);
     }
 
     // ── 转换(快照纪律:转换点一次性取值、集合拷贝、不持活引用——7.1 要点 1) ──

@@ -10,27 +10,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import com.hydrokarbs.engine.AttributeBag;
 import com.hydrokarbs.engine.port.ResetStrategy;
 import com.hydrokarbs.testkit.MapTestKit;
 
 /**
  * 地图目录(施工计划 2.2「测试与验收」;§15.2 引用原子替换;★单注册通道收敛;
- * ★v1.8 去模板根新基准):{@code register}/{@code unregister} 语义——注册保序
- * (目录顺序 = 注册序)、路径派生 id 查重响亮抛点名先到者(同一路径再注册必撞)、
- * 世界目录缺失/非目录响亮抛带完整绝对路径、摘除幂等 no-op;{@code byId}/
- * {@code byTag}/{@code all} 查询;摘除后持有旧快照者不受影响(不可变快照语义);
- * 注册保存同一不可变声明实例(词料容器构造即冻结,注册后不存在改动通道);无参构造为唯一
- * 构造口(模板根注入口已随去模板根删除,反射守卫)。离线:零 Bukkit import,
- * 世界目录落盘走 MapTestKit fixture。
+ * ★v1.20 词料退场新基准):{@code register}/{@code unregister} 语义——注册保序
+ * (目录顺序 = 注册序)、id 查重响亮抛点名先到者(同一 id 再注册必撞;id 显式
+ * 声明,不再由目录名派生)、同一规范化绝对路径可在不同 id 下重复注册 = 合法
+ * (★用户裁决 2026-11-22:允许同模板不同 id;旧「同模板不可双注册」不变式放弃,
+ * 注册唯一性判据只有 id)、世界目录缺失/非目录响亮抛带完整绝对路径、摘除幂等
+ * no-op;{@code byId}/{@code all} 查询;摘除后持有旧快照者不受影响(不可变快照
+ * 语义);注册保存同一不可变声明实例(record 纯静态值,注册后不存在改动通道);
+ * 无参构造为唯一构造口(模板根注入口已随去模板根删除,反射守卫)。
+ * 离线:零 Bukkit import,世界目录落盘走 MapTestKit fixture。
  */
 class MapRegistryTest {
 
@@ -42,22 +41,17 @@ class MapRegistryTest {
         MapRegistry registry = new MapRegistry();
         assertTrue(registry.all().isEmpty());
         assertTrue(registry.byId("nothing").isEmpty());
-        assertTrue(registry.byTag("any").isEmpty());
     }
 
     @Test
     void registerKeepsOrderAndQueriesWork() {
         MapRegistry registry = new MapRegistry();
-        MapTestKit.registered(registry, tempDir, "m1", "pvp", "small");
-        MapTestKit.registered(registry, tempDir, "m2", "pvp");
-        MapTestKit.registered(registry, tempDir, "m3", "coop");
+        MapTestKit.registered(registry, tempDir, "m1");
+        MapTestKit.registered(registry, tempDir, "m2");
+        MapTestKit.registered(registry, tempDir, "m3");
 
-        assertEquals("m1", registry.byId("m1").orElseThrow().id(), "byId 命中(路径派生 id)");
+        assertEquals("m1", registry.byId("m1").orElseThrow().id(), "byId 命中(显式 id)");
         assertTrue(registry.byId("ghost").isEmpty());
-
-        assertEquals(2, registry.byTag("pvp").size());
-        assertEquals(1, registry.byTag("coop").size());
-        assertTrue(registry.byTag("nothing").isEmpty());
 
         assertEquals(3, registry.all().size());
         assertEquals(List.of("m1", "m2", "m3"), registry.all().stream().map(MapDefinition::id).toList(),
@@ -65,21 +59,11 @@ class MapRegistryTest {
     }
 
     @Test
-    void byTagKeepsRegistrationOrder() {
-        MapRegistry registry = new MapRegistry();
-        MapTestKit.registered(registry, tempDir, "m2", "tag");
-        MapTestKit.registered(registry, tempDir, "m1", "tag");
-
-        assertEquals(List.of("m2", "m1"), registry.byTag("tag").stream().map(MapDefinition::id).toList(),
-                "byTag 过滤保注册序,不重排");
-    }
-
-    @Test
     void worldDirectoryMustExistAndBeDirectoryWithAbsolutePathInMessage() {
         MapRegistry registry = new MapRegistry();
         // 缺失:未落盘即注册 → 响亮抛,消息带完整绝对路径(20-D3 ★v1.8 口径)
         Path missing = tempDir.resolve("ghost_map");
-        MapDefinition ghost = MapTestKit.declaration(missing, Set.of("tag"));
+        MapDefinition ghost = MapTestKit.declaration("ghost_map", missing);
         IllegalArgumentException absent = assertThrows(IllegalArgumentException.class,
                 () -> registry.register(new Object(), ghost),
                 "世界目录缺失 → 响亮抛(20-D3;14.39:注册期校验才有意义)");
@@ -102,55 +86,83 @@ class MapRegistryTest {
     }
 
     @Test
-    void duplicateIdAgainstRegisteredMapNamesFirstArriver() {
+    void duplicateIdAgainstRegisteredMapNamesFirstArriver() throws IOException {
         MapRegistry registry = new MapRegistry();
         Object first = new Object();
-        MapTestKit.registered(registry, first, tempDir, "shared", "pvp");
+        MapTestKit.registered(registry, first, tempDir, "shared");
 
-        // 同一路径(规范化后)再注册 → id 派生同源,必撞查重闸(★v1.8);
-        // 后来者带不同词料(标签/策略)以证明目录保留的是先到者声明
-        MapDefinition latecomer = new MapDefinition(tempDir.resolve("shared"),
-                ResetStrategy.TEMPLATE_RESTORE,
-                new AttributeBag.Builder().put(MapDefinition.TAGS, Set.of("coop")).build());
+        // 同一 id 再注册 → 必撞查重闸(★v1.20:id 显式声明,撞名与路径无关);
+        // 后来者带不同路径与策略以证明目录保留的是先到者声明
+        // (路径先落盘以越过存在性闸,专测查重闸——注册期校验先目录后 id)
+        Path anotherDir = tempDir.resolve("another_dir");
+        Files.createDirectories(anotherDir);
+        MapDefinition latecomer = new MapDefinition("shared", anotherDir,
+                ResetStrategy.TEMPLATE_RESTORE);
 
         IllegalStateException duplicate = assertThrows(IllegalStateException.class,
                 () -> registry.register(new Object(), latecomer),
-                "重复 id(同一路径)→ 同一闸响亮抛(同一注册通道,20-D3)");
+                "重复 id → 同一闸响亮抛(同一注册通道,20-D3)");
         assertTrue(duplicate.getMessage().contains("shared")
                 && duplicate.getMessage().contains("先到者"), "点名先到者与其来源: " + duplicate.getMessage());
         assertEquals(1, registry.all().size(), "先到者保留,后来者不入目录");
-        assertEquals("pvp", registry.byId("shared").orElseThrow().tags().iterator().next(),
-                "目录中的正式条目仍是先到者声明");
+        assertEquals(tempDir.resolve("shared").toAbsolutePath().normalize(),
+                registry.byId("shared").orElseThrow().worldDirectoryPath(),
+                "先到者声明原样保留(后来者的路径未覆盖)");
+        assertEquals(ResetStrategy.REUSE_DIRTY, registry.byId("shared").orElseThrow().resetStrategy(),
+                "先到者的策略原样保留(后来者的声明被拒,20-D3 先到者保留)");
     }
 
     @Test
-    void registeredDeclarationIsFrozenAndHasNoMutationChannel() throws IOException {
+    void registeredDeclarationIsTheSameImmutableInstance() throws IOException {
         MapRegistry registry = new MapRegistry();
-        // 词料在声明装配期一次写入、构造即冻结:注册保存同一声明实例,
-        // 但 AttributeBag 无公开写口——注册后不存在改动声明内容的通道
-        Map<AttributeBag.Key<Set<String>>, Set<String>> source = new HashMap<>();
-        source.put(MapDefinition.TAGS, Set.of("before"));
-        AttributeBag.Builder builder = new AttributeBag.Builder();
-        source.forEach(builder::put);
         Path dir = tempDir.resolve("frozen");
         Files.createDirectories(dir);                   // 注册期校验要求目录先落盘
-        MapDefinition declared = new MapDefinition(dir, builder.build());
-        registry.register(new Object(), declared);
+        MapDefinition declared = new MapDefinition("frozen", dir, ResetStrategy.TEMPLATE_RESTORE);
 
-        source.put(MapDefinition.TAGS, Set.of("after")); // 装配后改来源 Map:容器不跟随
+        MapDefinition returned = registry.register(new Object(), declared);
 
         MapDefinition stored = registry.byId("frozen").orElseThrow();
-        assertSame(declared, stored, "目录保存同一声明实例(交成品不交工厂,20-D1)");
-        assertSame(declared.metadata(), stored.metadata(), "词料容器同引用(声明即冻结)");
-        assertEquals(Set.of("before"), stored.tags(),
-                "读值不受来源 Map 后续改动影响(容器构造即拷贝冻结)");
+        assertSame(declared, returned, "register 返回同一声明实例(交成品不交工厂,20-D1)");
+        assertSame(declared, stored, "目录保存同一声明实例(record 纯静态值,注册后不存在改动通道)");
+        assertEquals(ResetStrategy.TEMPLATE_RESTORE, stored.resetStrategy(), "声明值原样可读");
+    }
+
+    /** 同一规范化绝对路径在两个不同 id 下重复注册 = 合法(★用户裁决 2026-11-22):
+     *  两条目并存、各自可被 byId 选中、注册序保持;同一模板双注册是显式支持形态。 */
+    @Test
+    void sameTemplateRegistersUnderDifferentIdsAndBothSelectable() throws IOException {
+        MapRegistry registry = new MapRegistry();
+        Path template = tempDir.resolve("template_world");
+        Files.createDirectories(template);             // 同一世界目录(同模板)两个 id 共用
+
+        MapDefinition first = registry.register(new Object(),
+                new MapDefinition("arena_a", template, ResetStrategy.REUSE_DIRTY));
+        MapDefinition second = registry.register(new Object(),
+                new MapDefinition("arena_b", template, ResetStrategy.TEMPLATE_RESTORE));
+
+        assertEquals(2, registry.all().size(), "两条目并存(id 是唯一性判据,路径不是)");
+        assertEquals(List.of("arena_a", "arena_b"), registry.all().stream()
+                        .map(MapDefinition::id).toList(),
+                "目录顺序 = 注册序(后注册者居后)");
+        assertSame(first, registry.byId("arena_a").orElseThrow(), "id=arena_a 选中先注册条目");
+        assertSame(second, registry.byId("arena_b").orElseThrow(), "id=arena_b 选中后注册条目");
+        assertEquals(template.toAbsolutePath().normalize(),
+                registry.byId("arena_a").orElseThrow().worldDirectoryPath(),
+                "两 id 指向同一规范化模板路径");
+        assertEquals(template.toAbsolutePath().normalize(),
+                registry.byId("arena_b").orElseThrow().worldDirectoryPath(),
+                "同模板双注册,路径各自可读");
+        assertEquals(ResetStrategy.REUSE_DIRTY, registry.byId("arena_a").orElseThrow().resetStrategy(),
+                "各条目声明独立(策略各自保留)");
+        assertEquals(ResetStrategy.TEMPLATE_RESTORE, registry.byId("arena_b").orElseThrow().resetStrategy(),
+                "同模板不同处置策略也合法(声明是纯静态值)");
     }
 
     @Test
     void unregisterRemovesAndIsIdempotentNoOp() {
         MapRegistry registry = new MapRegistry();
         Object provider = new Object();
-        MapTestKit.registered(registry, provider, tempDir, "m1", "pvp");
+        MapTestKit.registered(registry, provider, tempDir, "m1");
 
         assertTrue(registry.unregister(provider, "m1"), "注册式摘除成功(20-D4)");
         assertTrue(registry.byId("m1").isEmpty(), "摘除后目录移除");
@@ -163,24 +175,23 @@ class MapRegistryTest {
     @Test
     void oldSnapshotHolderUnaffectedByUnregister() {
         MapRegistry registry = new MapRegistry();
-        MapTestKit.registered(registry, tempDir, "m1", "tag-a");
+        MapTestKit.registered(registry, tempDir, "m1");
         MapDefinition oldSnapshot = registry.byId("m1").orElseThrow();
 
         assertTrue(registry.unregister(new Object(), "m1"));
 
-        // 持有旧快照者不受摘除影响:record 纯静态值,旧引用照常可读(★v1.8 新形状)
+        // 持有旧快照者不受摘除影响:record 纯静态值,旧引用照常可读(★v1.20 新形状)
         assertEquals("m1", oldSnapshot.id());
         assertEquals(tempDir.resolve("m1").toAbsolutePath().normalize(),
                 oldSnapshot.worldDirectoryPath());
-        assertTrue(oldSnapshot.tags().contains("tag-a"));
     }
 
     @Test
     void registeredIdsOfReturnsProviderOwnIds() {
         MapRegistry registry = new MapRegistry();
         Object provider = new Object();
-        MapTestKit.registered(registry, provider, tempDir, "m1", Set.of());
-        MapTestKit.registered(registry, new Object(), tempDir, "m2", Set.of());
+        MapTestKit.registered(registry, provider, tempDir, "m1");
+        MapTestKit.registered(registry, new Object(), tempDir, "m2");
 
         assertEquals(Set.of("m1"), registry.registeredIdsOf(provider),
                 "按提供方身份键过滤(7.2 要点 4 同款)");

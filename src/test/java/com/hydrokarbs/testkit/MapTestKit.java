@@ -6,20 +6,19 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
-import com.hydrokarbs.engine.AttributeBag;
 import com.hydrokarbs.engine.port.ResetStrategy;
 import com.hydrokarbs.map.MapDefinition;
 import com.hydrokarbs.map.MapRegistry;
 
 /**
  * 地图注册造数器(★单注册通道收敛后的 testkit 共享 fixture,2026-10-27;
- * ★v1.8 按新基准改写:声明按路径直交,无模板根——落盘即声明目录本体):
- * 为地图落盘世界目录({@code <parent>/<id>/},14.39「先落盘后注册」的离线代偿)
- * + 构造两参新形状声明(标签经 {@link AttributeBag.Builder} 装入
- * {@link MapDefinition#TAGS} 词料键)+ 以假 provider
- * (身份键)调 {@link MapRegistry#register},与 api 注册通道同一入口。
+ * ★v1.8 按新基准改写:声明按路径直交,无模板根——落盘即声明目录本体;
+ * ★v1.20 词料退场:声明改显式 id 形态,标签/TAGS 词料键随机制删除):
+ * 为地图落盘世界目录({@code <parent>/<id>/},14.39「先落盘后注册」的离线代偿;
+ * 目录名与 id 同名是本 kit 的造数惯例,非框架约束——id 是显式声明的唯一性来源)
+ * + 构造显式 id 新形状声明(缺省策略 {@link ResetStrategy#REUSE_DIRTY})+ 以假
+ * provider(身份键)调 {@link MapRegistry#register},与 api 注册通道同一入口。
  *
  * <p>临时目录自理:{@link #newMapsDir()} 建系统临时目录下唯一父目录,进程退出时
  * 统一递归清理;能用 JUnit {@code @TempDir} 的调用点优先传 {@code @TempDir} 下目录
@@ -66,62 +65,43 @@ public final class MapTestKit {
         }
     }
 
-    /** 声明构造(目录不必存在——存在性是注册期/获取期校验的事):标签进 TAGS 词料键。 */
-    public static MapDefinition declaration(Path worldDirectoryPath, Set<String> tags) {
-        return new MapDefinition(worldDirectoryPath, tagsMetadata(tags));
+    /** 声明构造(★v1.20 显式 id;目录不必存在——存在性是注册期/获取期校验的事;
+     *  缺省策略 REUSE_DIRTY 走两参便利构造)。 */
+    public static MapDefinition declaration(String id, Path worldDirectoryPath) {
+        return new MapDefinition(id, worldDirectoryPath);
     }
 
-    /** 声明构造(带副本处置策略):标签进 TAGS 词料键,策略走三参构造。 */
-    public static MapDefinition declaration(Path worldDirectoryPath, Set<String> tags,
+    /** 声明构造(带副本处置策略;★v1.20 显式 id 第一参,策略走三参构造)。 */
+    public static MapDefinition declaration(String id, Path worldDirectoryPath,
                                             ResetStrategy resetStrategy) {
-        return new MapDefinition(worldDirectoryPath, resetStrategy, tagsMetadata(tags));
-    }
-
-    /** 标签词料装配:空集用共享空实例,非空经 Builder 一次冻结(无词料 = 不被标签选中)。 */
-    private static AttributeBag tagsMetadata(Set<String> tags) {
-        return tags.isEmpty()
-                ? AttributeBag.empty()
-                : new AttributeBag.Builder().put(MapDefinition.TAGS, tags).build();
+        return new MapDefinition(id, worldDirectoryPath, resetStrategy);
     }
 
     /**
      * 落盘 {@code <parent>/<id>} 世界目录并以 {@code provider} 身份注册
-     * (id = 声明目录名,路径派生;返回注册的同一声明实例)。
+     * (id 显式声明;返回注册的同一声明实例)。
      *
      * @param registry 目标目录;parent 落盘父目录(@TempDir 或自理临时目录);
-     *                  provider 身份键(任意对象);id 地图 id(即目录名);
-     *                  tags 标签集({@link MapDefinition#TAGS} 词料键,空集合法)
+     *                  provider 身份键(任意对象);id 地图 id(显式声明,
+     *                  亦是本 kit 的落盘目录名——造数惯例,非框架约束)
      */
     public static MapDefinition registered(MapRegistry registry, Object provider, Path parent,
-                                           String id, Set<String> tags) {
+                                           String id) {
         Path dir = parent.resolve(id);
         try {
             Files.createDirectories(dir);
         } catch (IOException e) {
             throw new UncheckedIOException("世界目录落盘失败: " + dir, e);
         }
-        return registry.register(provider, declaration(dir, tags));
+        return registry.register(provider, declaration(id, dir));
     }
 
     /** 全声明便捷版(身份键 = 本类专用 PROVIDER;世界目录落盘自理)。 */
-    public static MapDefinition registered(MapRegistry registry, Path parent,
-                                           String id, Set<String> tags) {
-        return registered(registry, PROVIDER, parent, id, tags);
+    public static MapDefinition registered(MapRegistry registry, Path parent, String id) {
+        return registered(registry, PROVIDER, parent, id);
     }
 
-    /** varargs 标签便捷版(Set.of 包装后委托 Set 重载)。 */
-    public static MapDefinition registered(MapRegistry registry, Path parent,
-                                           String id, String... tags) {
-        return registered(registry, parent, id, Set.of(tags));
-    }
-
-    /** varargs 标签 + 指定 provider 便捷版(Set.of 包装后委托五参重载)。 */
-    public static MapDefinition registered(MapRegistry registry, Object provider, Path parent,
-                                           String id, String... tags) {
-        return registered(registry, provider, parent, id, Set.of(tags));
-    }
-
-    /** 已备好世界目录与声明的直录口(调用方自理落盘与 metadata 构造)。 */
+    /** 已备好世界目录与声明的直录口(调用方自理落盘与声明构造)。 */
     public static MapDefinition registered(MapRegistry registry, Object provider,
                                            MapDefinition map) {
         return registry.register(provider, map);

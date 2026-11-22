@@ -8,8 +8,8 @@ import com.hydrokarbs.engine.phase.MatchPhaseProvider;
 /**
  * 出厂兜底占位模式(31 号;★v1.18/36 号,ADR-0024:装配直引的出厂回退工厂):
  * 唯一职责 = <b>回退落点</b>——保证会话任何时刻有模式实例可泊(切换回退/首切失败
- * 共用同一落点;摘除回退随模式注册机制一并退场)。零组件、零配置面(mapTags
- * 空集 = 通配任意地图,仍受会话地图池过滤)、recordsHistory=false、人数窗
+ * 共用同一落点;摘除回退随模式注册机制一并退场)。零组件、零配置面(仍受会话
+ * 地图池过滤;★v1.20:模式侧地图标签通配口径随地图词料退场)、recordsHistory=false、人数窗
  * (0, {@link Integer#MAX_VALUE})——三键经 {@link MatchPhaseMetadata} 词料键声明;
  * force 只豁免人数下限、上限永不豁免(A4/防护③),上限全开才能兜任意名册;
  * displayName/description 走 Builder 缺省、icon 保持 null(消费方自理)。

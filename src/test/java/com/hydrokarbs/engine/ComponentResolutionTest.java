@@ -129,7 +129,7 @@ class ComponentResolutionTest {
                         // ★v1.18/36号:模式位改工厂直传(纯数据桩,占位工厂)
                         () -> new MatchPhase.Builder("resolve-probe").build(), List.of()),
                         SessionPolicy.defaults(SessionPolicy.Topology.ROTATION)),
-                new MapDefinition(java.nio.file.Path.of("map1"), AttributeBag.empty()),
+                new MapDefinition("map1", java.nio.file.Path.of("map1")),
                 null,
                 Handoff.empty(),
                 new com.hydrokarbs.engine.port.EngineServices(new NullPlatform()));

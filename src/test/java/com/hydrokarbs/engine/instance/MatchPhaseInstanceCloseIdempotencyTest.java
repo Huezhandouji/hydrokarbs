@@ -105,7 +105,7 @@ class MatchPhaseInstanceCloseIdempotencyTest {
                         () -> new MatchPhase.Builder("close-probe").build(), List.of()),
                 SessionPolicy.defaults(SessionPolicy.Topology.ROTATION));
         session.roster().join(UUID.randomUUID(), 1L);
-        MapDefinition map = new MapDefinition(java.nio.file.Path.of("map1"), AttributeBag.empty());
+        MapDefinition map = new MapDefinition("map1", java.nio.file.Path.of("map1"));
         CountingPlatform platform = new CountingPlatform();
 
         MatchPhaseInstance instance = phase.createInstance(session, map, null,

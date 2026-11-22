@@ -33,12 +33,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.hydrokarbs.engine.AttributeBag;
-import com.hydrokarbs.engine.component.SessionComponentContributionRegistry;
+import com.hydrokarbs.engine.component.ComponentDependencyException;
+import com.hydrokarbs.engine.component.SessionComponent;
 import com.hydrokarbs.engine.event.SessionEventBus;
 import com.hydrokarbs.engine.phase.MatchPhase;
 import com.hydrokarbs.engine.phase.MatchPhaseMetadata;
 import com.hydrokarbs.engine.phase.MatchPhaseProvider;
 import com.hydrokarbs.engine.port.ResetStrategy;
+import com.hydrokarbs.engine.port.SessionServices;
 import com.hydrokarbs.engine.session.DissolveReason;
 import com.hydrokarbs.engine.session.EndResult;
 import com.hydrokarbs.engine.session.Handoff;
@@ -57,7 +59,10 @@ import com.hydrokarbs.api.view.MapInfo;
 import com.hydrokarbs.api.view.SessionInfo;
 import com.hydrokarbs.map.MapDefinition;
 import com.hydrokarbs.map.MapRegistry;
+import com.hydrokarbs.testkit.FakeWorldPort;
 import com.hydrokarbs.testkit.MapTestKit;
+import com.hydrokarbs.testkit.OfflineApi;
+import com.hydrokarbs.testkit.SessionProbeComponent;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -74,8 +79,9 @@ import net.kyori.adventure.text.format.NamedTextColor;
  * §14.1);④目录顺序 = 注册序(不排序不过滤,14.21;★v1.18/36号:模式目录
  * phases()/phase() 随注册面退场,仅余地图目录);⑤createSession(recipe) 工厂产出
  * 坏模板响亮抛(★v1.18/36号:原「未注册响亮抛」场景消亡,A1 失败 = 工厂 build 抛
- * 异常)、成功路径返句柄、快照与 fake 会话一致;⑥视图 record 分量无引擎
- * 活类型(反射)。
+ * 异常)、组件查重/缺依赖装配闸响亮拒(★v1.19/37号:两用例随通道一退场
+ * 迁移至此,断言语义不变)、成功路径返句柄、快照与 fake 会话一致;
+ * ⑥视图 record 分量无引擎活类型(反射)。
  *
  * <p>离线:零 Bukkit import/静态调用(paper-api 仅 testRuntimeOnly 进运行期,
  * 同 OfflineAssembly.FakePlatform 先例);假会话用引擎真 Session(离线可构造)。
@@ -93,7 +99,9 @@ class HydrokarbsApiImplTest {
     @BeforeEach
     void setUp() {
         // 配置源已退场(装载链已由 ConfigRepositoryTest 覆盖);
-        // ★v1.18/36号(ADR-0024):模式注册表随注册面退场,构造改 5 参(无注册表/无回退读口)。
+        // ★v1.18/36号(ADR-0024):模式注册表随注册面退场;
+        // ★v1.19/37号(ADR-0025):贡献收录表随通道一退场删除——构造 5 参 → 4 参
+        //   (会话服务/地图目录/汇聚总线/主线程执行器)。
         // 地图目录(★v1.8 去模板根:无参构造;造数走 MapTestKit,世界目录由用例先落盘)
         mapRegistry = new MapRegistry();
         fakeService = new FakeSessionService();
@@ -103,11 +111,10 @@ class HydrokarbsApiImplTest {
             thread.setDaemon(true);
             return thread;
         });
-        // 7.5 构造增量:⑨ 汇聚总线 + D14 贡献收录表(空表;本测试零消费,
-        //   增量行为由 HydrokarbsApiMembersTest/HydrokarbsApiEventsTest/ContributionTest 承载);
-        //   ★v1.7 起构造不再收能力标签机制件(25 号修正案)
+        // 7.5 构造增量:⑨ 汇聚总线;★v1.7 起构造不再收能力标签机制件(25 号修正案);
+        //   ★v1.19/37号:贡献收录表随通道一退场,增量行为由句柄附着(★74)承载
         api = new HydrokarbsApiImpl(fakeService, mapRegistry,
-                new SessionEventBus(), new SessionComponentContributionRegistry(), mainExecutor);
+                new SessionEventBus(), mainExecutor);
     }
 
     @AfterEach
@@ -212,8 +219,8 @@ class HydrokarbsApiImplTest {
 
     @Test
     void directoryOrderMatchesRegistrationOrder() throws Exception {
-        registerLoudly(fullMap(mapsDir().resolve("map_a")));
-        registerLoudly(minimalMap(mapsDir().resolve("map_b")));
+        registerLoudly(fullMap("map_a", mapsDir().resolve("map_a")));
+        registerLoudly(minimalMap("map_b", mapsDir().resolve("map_b")));
 
         assertEquals(List.of("map_a", "map_b"),
                 api.maps().stream().map(MapInfo::id).toList(),
@@ -221,28 +228,31 @@ class HydrokarbsApiImplTest {
     }
 
     /** 目录快照字段逐项映射(7.1 步骤 3/4 转换表;MiniMessage 序列化 + 枚举存 name());
-     *  ★v1.8 视图收缩后:id 路径派生、tags/reset 走约定键,displayName/world 分量已删;
-     *  ★v1.13/31 号:defaultTransition 分量随缺省去向管线退场删除(断言同步移除);
-     *  ★v1.18/36号:模式快照断言随模式快照视图整类出册删除(ADR-0024),
-     *  地图快照断言原样保留。 */
+     *  ★v1.8 视图收缩后字段面收敛;★v1.20 词料退场:id = 显式声明(第一分量),
+     *  tags 分量随地图词料整体删除;★v1.13/31 号:defaultTransition 分量随缺省去向
+     *  管线退场删除(断言同步移除);★v1.18/36号:模式快照断言随模式快照视图整类
+     *  出册删除(ADR-0024),地图快照断言原样保留。 */
     @Test
     void directorySnapshotsMapFieldsPerContract() throws Exception {
-        registerLoudly(fullMap(mapsDir().resolve("map_a")));
-        registerLoudly(minimalMap(mapsDir().resolve("map_b")));
+        registerLoudly(fullMap("map_a", mapsDir().resolve("map_a")));
+        registerLoudly(minimalMap("map_b", mapsDir().resolve("map_b")));
 
         MapInfo full = api.maps().get(0);
-        assertEquals("map_a", full.id(), "id = 声明目录名(路径派生)");
-        assertEquals(Set.of("arena"), full.tags(), "tags = 声明 TAGS 词料键读取");
+        assertEquals("map_a", full.id(), "id = 显式声明(第一分量,★v1.20)");
         assertEquals("TEMPLATE_RESTORE", full.resetStrategy(), "枚举存 name()(声明 resetStrategy)");
         MapInfo minimal = api.maps().get(1);
-        assertEquals("map_b", minimal.id(), "id = 声明目录名(路径派生)");
-        assertEquals("REUSE_DIRTY", minimal.resetStrategy(), "resetStrategy 缺省 = REUSE_DIRTY(二参构造口径)");
+        assertEquals("map_b", minimal.id(), "id = 显式声明(第一分量,★v1.20)");
+        assertEquals("REUSE_DIRTY", minimal.resetStrategy(), "resetStrategy 缺省 = REUSE_DIRTY(两参便利构造口径)");
     }
 
-    // ── ⑤ createSession(recipe):工厂产出坏模板响亮抛;成功路径返回快照与 fake 会话一致 ──
+    // ── ⑤ createSession(recipe):工厂产出坏模板响亮抛;组件查重/缺依赖装配闸响亮拒;
+    //    成功路径返回快照与 fake 会话一致 ──
     //    ★v1.18/36号(ADR-0024):「未注册模式」场景随注册面消亡——A1 失败 = 工厂
     //    build 抛异常,createSession 前置校验(build → verifyDependencies)响亮原样上抛
     //    (拒载信号,fail-fast 契约不变)。
+    //    ★v1.19/37号(ADR-0025):查重/缺依赖两用例随通道一退场迁移至此
+    //    (断言语义不放宽)——组件装配闸在引擎会话服务,本类 fake 桩不 bind/verify,
+    //    两用例走 OfflineApi 真服务基座(失败先于首切,无需注册地图)。
 
     @Test
     void createSessionRejectsThrowingFactoryLoudlyAndSnapshotsCreatedSession() {
@@ -274,6 +284,39 @@ class HydrokarbsApiImplTest {
         api.createSession(SessionRecipe.of(m1, "   "));
         assertEquals(List.of(), fakeService.createdSpecs.get(1).mapPool(),
                 "空白图 = 空池自动挑图");
+    }
+
+    /** 查重响亮拒:两 Spec 同供给面类型 → 组件 id(类型简单名)撞名 → 装配闸 bind 响亮拒。
+     *  ★v1.19/37号(ADR-0025):原查重用例随贡献通道退场迁移至此,
+     *  断言语义不变(装配闸唯一,D2)。 */
+    @Test
+    void createSessionRejectsDuplicateComponentIdLoudly() {
+        OfflineApi harness = new OfflineApi(FakeWorldPort.immediate());
+        SessionRecipe duplicate = new SessionRecipe(provider("m1"), Optional.empty(), List.of(),
+                List.of(new SessionProbeComponent.Spec(new ArrayList<>()),
+                        new SessionProbeComponent.Spec(new ArrayList<>())));
+
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> harness.api.createSession(duplicate),
+                "查重响亮拒(★52;§7.3 装配期失败口径)");
+        assertTrue(thrown.getMessage().contains("重复绑定同 id"), "点名冲突: " + thrown.getMessage());
+        assertTrue(harness.service.all().isEmpty(), "不留半装配态(会话创建失败不入表)");
+    }
+
+    /** 缺必需依赖响亮拒:声明的必需类型无人供给 → 装配闸 verifyDependencies 响亮拒。
+     *  ★v1.19/37号(ADR-0025):原缺依赖用例随贡献通道退场迁移至此,断言语义不变。 */
+    @Test
+    void createSessionRejectsMissingRequiredDependencyLoudly() {
+        OfflineApi harness = new OfflineApi(FakeWorldPort.immediate());
+        SessionRecipe missing = new SessionRecipe(provider("m1"), Optional.empty(), List.of(),
+                List.of(new SessionProbeComponent.Spec(new ArrayList<>())
+                        .requires(UnresolvedSessionComponent.class)));
+
+        ComponentDependencyException thrown = assertThrows(ComponentDependencyException.class,
+                () -> harness.api.createSession(missing),
+                "缺必需依赖响亮拒(★52)");
+        assertTrue(thrown.getMessage().contains("缺必需依赖"), "点名缺失类型: " + thrown.getMessage());
+        assertTrue(harness.service.all().isEmpty(), "不留半装配态");
     }
 
     // ── ⑥ 视图纯净:record 分量零引擎类型 + 泛型元素类型补断言 ────────────
@@ -383,6 +426,13 @@ class HydrokarbsApiImplTest {
         public void dissolve(SessionId id, DissolveReason reason) {
             throw new UnsupportedOperationException("测试桩不消费");
         }
+
+        @Override
+        public void addSessionComponent(Session session, SessionComponent.Specification<?> spec) {
+            // ★v1.19/37号(ADR-0025):SessionService +1 内部法——附着行为由
+            // SessionHandleAttachTest(★74)承载,本桩不消费。
+            throw new UnsupportedOperationException("测试桩不消费");
+        }
     }
 
     /** 零组件假工厂(★v1.18/36号:id() 覆写随接口收缩删除——工厂只留 build(),
@@ -396,20 +446,28 @@ class HydrokarbsApiImplTest {
                 .build();
     }
 
-    /** 全量声明的测试地图(TEMPLATE_RESTORE 路径;★v1.8 新形状,世界目录须先落盘)。 */
-    private static MapDefinition fullMap(Path dir) {
-        return new MapDefinition(dir, ResetStrategy.TEMPLATE_RESTORE,
-                new AttributeBag.Builder().put(MapDefinition.TAGS, Set.of("arena")).build());
+    /** 全量声明的测试地图(TEMPLATE_RESTORE 路径;★v1.20 显式 id 新形状,世界目录须先落盘)。 */
+    private static MapDefinition fullMap(String id, Path dir) {
+        return new MapDefinition(id, dir, ResetStrategy.TEMPLATE_RESTORE);
     }
 
-    /** 最小声明地图(REUSE_DIRTY 缺省路径;标签经 TAGS 词料键)。 */
-    private static MapDefinition minimalMap(Path dir) {
-        return MapTestKit.declaration(dir, Set.of("arena"));
+    /** 最小声明地图(REUSE_DIRTY 缺省路径;★v1.20 显式 id 两参便利构造)。 */
+    private static MapDefinition minimalMap(String id, Path dir) {
+        return new MapDefinition(id, dir);
     }
 
-    /** 落盘声明目录并注册(MapTestKit 直录口的惯用包装;id = 目录名)。 */
+    /** 落盘声明目录并注册(MapTestKit 直录口的惯用包装;id 显式声明,目录落盘随惯例同名)。 */
     private void registerLoudly(MapDefinition map) throws Exception {
         java.nio.file.Files.createDirectories(map.worldDirectoryPath());
         MapTestKit.registered(mapRegistry, map);
+    }
+
+    /** 无人提供的会话组件类型(制造缺依赖;★v1.19/37号:原缺依赖用例注入手法随
+     *  贡献通道退场迁移至此,断言语义不变)。 */
+    private abstract static class UnresolvedSessionComponent extends SessionComponent {
+
+        UnresolvedSessionComponent(String id, SessionServices svc) {
+            super(id, svc);
+        }
     }
 }

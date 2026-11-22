@@ -430,11 +430,6 @@ public final class MatchPhaseInstance implements AutoCloseable {
         }
 
         @Override
-        public Set<String> mapTags() {
-            return phase.mapTags();
-        }
-
-        @Override
         public AttributeBag meta() {
             return phase.meta();
         }

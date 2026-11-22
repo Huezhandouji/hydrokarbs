@@ -7,6 +7,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
+import com.hydrokarbs.engine.component.SessionComponent;
 import com.hydrokarbs.engine.session.DissolveReason;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.JoinResult;
@@ -68,5 +69,12 @@ public class StubSessionService implements SessionService {
     @Override
     public void dissolve(SessionId id, DissolveReason reason) {
         // 测试桩不消费
+    }
+
+    @Override
+    public void addSessionComponent(Session session, SessionComponent.Specification<?> spec) {
+        // ★v1.19/37号(ADR-0025):SessionService +1 内部法——附着行为由
+        // SessionHandleAttachTest(★74)承载,本桩不消费。
+        throw new UnsupportedOperationException("测试桩不消费");
     }
 }

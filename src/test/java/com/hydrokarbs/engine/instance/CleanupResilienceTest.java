@@ -144,7 +144,7 @@ class CleanupResilienceTest {
                 SessionPolicy.defaults(SessionPolicy.Topology.ROTATION));
         session.roster().join(UUID.randomUUID(), 1L);
         MatchPhaseInstance instance = phase.createInstance(session,
-                new MapDefinition(java.nio.file.Path.of("map1"), AttributeBag.empty()),
+                new MapDefinition("map1", java.nio.file.Path.of("map1")),
                 null, Handoff.empty(), new EngineServices(new NullPlatform()));
 
         instance.awakeAll();

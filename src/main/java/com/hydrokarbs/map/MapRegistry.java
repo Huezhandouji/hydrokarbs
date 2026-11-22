@@ -20,8 +20,11 @@ import java.util.Set;
  * <p><b>volatile 原子替换</b>:写操作一次性换新不可变快照,读方永不读到半截;
  * <b>目录顺序 = 注册序</b>(自动挑图取序首因此可预期,{@code api.maps()} 同序)。
  *
- * <p><b>注册期校验</b>(响亮抛):① id(= 目录名)查重,撞名抛并点名先到者
- * ——先到者保留;② 世界目录须存在且为目录(14.39:先落盘目录再 registerMap)。
+ * <p><b>注册期校验</b>(响亮抛):① id 查重(id 显式声明,★v1.20 词料退场,
+ * 不再由目录名派生),撞名抛并点名先到者——先到者保留;② 世界目录须存在且
+ * 为目录(14.39:先落盘目录再 registerMap)。id 是注册唯一性判据:同一规范化
+ * 绝对路径可在不同 id 下重复注册 = 合法(★用户裁决 2026-11-22:允许同模板不同
+ * id;旧「同模板不可双注册」不变式放弃)。
  * <b>摘除</b>:不在目录 = 幂等 no-op;「正用摘除被拒」守卫在调用方(本类是纯
  * 目录,20-D4)。注册/摘除主线程;本类只保证引用可见性(volatile)。
  */
@@ -131,17 +134,6 @@ public final class MapRegistry {
     /** 按 id 查地图;无此 id 返回 empty。 */
     public Optional<MapDefinition> byId(String mapId) {
         return Optional.ofNullable(snapshot.byId.get(mapId));
-    }
-
-    /** 按 tag 过滤(注册序;标签取声明 {@link MapDefinition#tags()} 唯一读口);无匹配返回空列表。 */
-    public List<MapDefinition> byTag(String tag) {
-        List<MapDefinition> matched = new ArrayList<>();
-        for (MapDefinition map : snapshot.order) {
-            if (map.tags().contains(tag)) {
-                matched.add(map);
-            }
-        }
-        return List.copyOf(matched);
     }
 
     /** 全部地图(注册序,不可变)。 */

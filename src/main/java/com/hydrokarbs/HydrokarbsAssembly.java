@@ -28,7 +28,6 @@ import com.hydrokarbs.bridge.world.WorldPortImpl;
 import com.hydrokarbs.command.HydrokarbsCommand;
 import com.hydrokarbs.command.SessionCommand;
 import com.hydrokarbs.engine.EngineTicker;
-import com.hydrokarbs.engine.component.SessionComponentContributionRegistry;
 import com.hydrokarbs.engine.event.SessionEventBus;
 import com.hydrokarbs.engine.port.ConfigView;
 import com.hydrokarbs.engine.port.EngineServices;
@@ -119,7 +118,6 @@ public final class HydrokarbsAssembly {
                 .sessionEventMirror(sessionEvents::publish)    // ★v1.1-D3 镜像:会话事件同步汇聚到 ⑨(7.5 决策 12)
                 .build();                                      // ⑧
 
-        var contributions = new SessionComponentContributionRegistry();   // D14 收录表(进程级)
         var services = new ServiceRegistry(plugin, cfg);
         services.install(ServiceSpec.of("global-ledger", GlobalLedger.class,
                         env -> new GlobalLedger(sessionEvents, sessionSvc, session -> Map.of()))
@@ -137,13 +135,14 @@ public final class HydrokarbsAssembly {
         // ⑬ Brigadier 命令树(新增命令 = 新类 + 本列表加一行)
         HydrokarbsCommand.register(plugin, List.of(new SessionCommand(sessionSvc)));
 
-        // ⑭ 公共 API 注册(ServicesManager,§7.2 表;★v1.18/36 号冻结面 = 11 方法,
-        //    模式注册四法退场;无注册表/回退编排,api 侧只持会话/地图/贡献三委托)
+        // ⑭ 公共 API 注册(ServicesManager,§7.2 表;★v1.19/37 号冻结面 = 9 方法,
+        //    会话组件显式注册两法随贡献通道一退场;无注册表/回退编排,api 侧只持会话/地图两委托)
         var hydrokarbsApi = new HydrokarbsApiImpl(sessionSvc, configRepository.maps(),
-                sessionEvents, contributions, Threads::runOnMain);
+                sessionEvents, Threads::runOnMain);
         plugin.getServer().getServicesManager()
                 .register(HydrokarbsApi.class, hydrokarbsApi, plugin, ServicePriority.Normal);
-        // ⑭b 卸载兜底监听(★v1.2/★v1.6;★v1.18/36 号:模式摘除块退场):按提供方摘地图/贡献
+        // ⑭b 卸载兜底监听(★v1.2;★v1.18/36 号模式摘除块、★v1.19/37 号贡献摘除块
+        //    先后退场):按提供方摘地图
         plugin.getServer().getPluginManager().registerEvents(
                 new ProviderUnloadListener(hydrokarbsApi), plugin);
 

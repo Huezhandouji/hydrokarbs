@@ -351,7 +351,7 @@ public final class WorldPortImpl implements WorldPort {
 
     // ── 副本目录的复制与处置(安全边界在此) ─────────────────────────
 
-    /** 副本目录名 = 地图 id(声明目录名,路径派生)+ "-" + 会话短码(§3.7 接口注释;2.1 shortCode 文件名安全化)。 */
+    /** 副本目录名 = 地图 id(显式声明,★v1.20;非路径派生)+ "-" + 会话短码(§3.7 接口注释;2.1 shortCode 文件名安全化)。 */
     private static String instanceNameOf(MapDefinition map, SessionId session) {
         return map.id() + "-" + session.shortCode();
     }

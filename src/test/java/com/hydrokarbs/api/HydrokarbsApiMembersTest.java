@@ -39,9 +39,9 @@ import com.hydrokarbs.testkit.OfflineApi;
  */
 class HydrokarbsApiMembersTest {
 
-    /** 初始/回退目标的假工厂(★v1.18/36号,ADR-0024:建会话改工厂直传,模式 id 唯一来源 = 聚合根自身)。 */
+    /** 初始/回退目标的假工厂(★v1.18/36号,ADR-0024:建会话改工厂直传,模式 id 唯一来源 = 聚合根自身;★v1.20:phase 无标签参)。 */
     private static final MatchPhaseProvider PHASE =
-            OfflineApi.provider(OfflineApi.phase("probe_mode", OfflineApi.TAG));
+            OfflineApi.provider(OfflineApi.phase("probe_mode"));
     /** gated_mode:入场裁决恒拒(Rejected 兜底链路的实例侧门)。 */
     private static final MatchPhaseProvider GATED_PHASE =
             OfflineApi.provider(gatedPhase("gated_mode"));
@@ -55,9 +55,9 @@ class HydrokarbsApiMembersTest {
     void setUp() {
         // ★v1.18/36号:模式注册表退场——基座不再收预造模式,工厂由用例直传。
         harness = new OfflineApi(FakeWorldPort.immediate());
-        // 注册式地图(标签 common):让首切实例就位——入场裁决在实例路径上才有门
-        // (★文件式装载通道已删,造数走 MapTestKit 注册 fixture;★v1.8 无模板根)
-        MapTestKit.registered(harness.maps, tempDir, "file_map", OfflineApi.TAG);
+        // 注册式地图:让首切实例就位——入场裁决在实例路径上才有门
+        // (★文件式装载通道已删,造数走 MapTestKit 注册 fixture;★v1.8 无模板根;★v1.20 无标签参)
+        MapTestKit.registered(harness.maps, tempDir, "file_map");
     }
 
     // ── ★42 句柄 join/leave 端到端(★v1.15/33 号:joinSession/leaveSession 迁移) ──
@@ -208,10 +208,9 @@ class HydrokarbsApiMembersTest {
         assertFalse(session.roster().contains(alice), "KICK 立即移除(宽限在册同口径,boolean 不说谎)");
     }
 
-    /** 恒拒入场裁决的模式(Rejected 兜底链路;testkit AdmissionGateComponent)。 */
+    /** 恒拒入场裁决的模式(Rejected 兜底链路;testkit AdmissionGateComponent;★v1.20:模式侧地图标签装配口随词料退场删除)。 */
     private static com.hydrokarbs.engine.phase.MatchPhase gatedPhase(String id) {
         return new com.hydrokarbs.engine.phase.MatchPhase.Builder(id)
-                .mapTags(OfflineApi.TAG)
                 .metadata(MatchPhaseMetadata.addTo(new AttributeBag.Builder(), false, 0, 100).build())
                 .addComponent("gate", new AdmissionGateComponent.Spec(
                         player -> new JoinDecision(JoinDecision.Kind.REJECT, "测试拒绝")))

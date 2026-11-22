@@ -168,7 +168,7 @@ class InstanceLifecycleSmokeTest {
     }
 
     private static MapDefinition map() {
-        return new MapDefinition(java.nio.file.Path.of("map1"), AttributeBag.empty());
+        return new MapDefinition("map1", java.nio.file.Path.of("map1"));
     }
 
     private static MatchPhaseInstance instance(MatchPhase phase, RecordingSession session, FakePlatform platform) {

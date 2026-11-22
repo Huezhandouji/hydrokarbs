@@ -30,9 +30,10 @@ import com.hydrokarbs.testkit.TestPlugins;
 
 /**
  * 地图注册通道端到端(★54~★55,★v1.2;7.5 施工文档步骤 8/11;20-D1~D7,离线;
- * ★v1.8 去模板根新基准):注册({@code registerMap})→ 目录列出 → 可被切换选中
- * 并开局 → 摘除({@code unregisterMap});坏声明响亮拒绝(声明路径缺失/非目录带
- * 完整绝对路径、同一路径重复注册点名先到者);正用摘除被拒且地图照常可用
+ * ★v1.8 去模板根新基准;★v1.20 词料退场:id 显式声明,同一 id 重复注册点名先到者):
+ * 注册({@code registerMap})→ 目录列出 → 可被切换选中并开局 → 摘除
+ * ({@code unregisterMap});坏声明响亮拒绝(声明路径缺失/非目录带完整绝对路径、
+ * 同一 id 重复注册点名先到者);正用摘除被拒且地图照常可用
  * (摘除拒绝是特性,不是障碍)。
  *
  * <p><b>离线口径</b>:{@code Plugin} 以动态代理占位(身份键;镜像
@@ -42,9 +43,9 @@ import com.hydrokarbs.testkit.TestPlugins;
  */
 class MapRegistrationTest {
 
-    /** 初始模式假工厂(★v1.18/36号,ADR-0024:建会话/切换目标改工厂直传)。 */
+    /** 初始模式假工厂(★v1.18/36号,ADR-0024:建会话/切换目标改工厂直传;★v1.20:phase 无标签参)。 */
     private static final MatchPhaseProvider PHASE =
-            OfflineApi.provider(OfflineApi.phase("probe_mode", OfflineApi.TAG));
+            OfflineApi.provider(OfflineApi.phase("probe_mode"));
 
     @TempDir
     Path tempDir;
@@ -69,14 +70,14 @@ class MapRegistrationTest {
         Files.createDirectories(mapsDir.resolve("their_arena"));
         Files.createDirectories(mapsDir.resolve("their_arena2"));
 
-        var info = harness.api.registerMap(provider, OfflineApi.map(mapsDir.resolve("their_arena"), OfflineApi.TAG));
-        harness.api.registerMap(provider, OfflineApi.map(mapsDir.resolve("their_arena2"), OfflineApi.TAG));
+        var info = harness.api.registerMap(provider, OfflineApi.map("their_arena", mapsDir.resolve("their_arena")));
+        harness.api.registerMap(provider, OfflineApi.map("their_arena2", mapsDir.resolve("their_arena2")));
         assertEquals("their_arena", info.id(), "成功返回 MapInfo 快照(07 §7.1)");
         assertTrue(harness.api.maps().stream().anyMatch(map -> map.id().equals("their_arena")),
                 "api.maps() 列出注册式地图(20-D6)");
         assertTrue(harness.maps.byId("their_arena").isPresent(), "目录 byId 命中(可被切换解析)");
 
-        // 开局:首切换按标签挑图(注册序;空目录 = 注册图即首张)
+        // 开局:首切换自动挑图(装载序第一张;★v1.20 模式标签过滤已退场,空地图池 = 全目录)
         Session session = harness.createSession("s1", PHASE);
         assertEquals("their_arena", session.currentInstance().orElseThrow().view().map().id(),
                 "开局落在注册式地图上(★54「可被 switchPhase 选中并开局」)");
@@ -97,7 +98,7 @@ class MapRegistrationTest {
     @Test
     void unregisterRemovesButRefusedWhileInUse() throws Exception {
         Files.createDirectories(mapsDir.resolve("their_arena"));
-        harness.api.registerMap(provider, OfflineApi.map(mapsDir.resolve("their_arena"), OfflineApi.TAG));
+        harness.api.registerMap(provider, OfflineApi.map("their_arena", mapsDir.resolve("their_arena")));
         Session session = harness.createSession("s1", PHASE);   // 正用 their_arena
 
         IllegalStateException refused = assertThrows(IllegalStateException.class,
@@ -124,15 +125,15 @@ class MapRegistrationTest {
         assertTrue(harness.api.maps().isEmpty());
     }
 
-    // ── ★55 坏声明响亮拒绝:声明路径缺失带绝对路径 / 同一路径重复注册点名先到者 ──
+    // ── ★55 坏声明响亮拒绝:声明路径缺失带绝对路径 / 同一 id 重复注册点名先到者 ──
 
     @Test
     void missingWorldDirIsLoudlyRejectedWithAbsolutePath() throws Exception {
         Files.createDirectories(mapsDir.resolve("their_arena"));
-        harness.api.registerMap(provider, OfflineApi.map(mapsDir.resolve("their_arena"), OfflineApi.TAG));
+        harness.api.registerMap(provider, OfflineApi.map("their_arena", mapsDir.resolve("their_arena")));
 
         Path ghostDir = mapsDir.resolve("ghost_map");                       // 未落盘
-        var ghost = OfflineApi.map(ghostDir, OfflineApi.TAG);
+        var ghost = OfflineApi.map("ghost_map", ghostDir);
         IllegalArgumentException missing = assertThrows(IllegalArgumentException.class,
                 () -> harness.api.registerMap(provider, ghost),
                 "世界目录缺失 → 响亮抛(20-D3;14.39:注册期校验才有意义)");
@@ -146,15 +147,17 @@ class MapRegistrationTest {
     }
 
     @Test
-    void duplicateRegistrationOfSamePathNamesFirstArriver() throws Exception {
+    void duplicateRegistrationOfSameIdNamesFirstArriver() throws Exception {
         Files.createDirectories(mapsDir.resolve("shared"));
-        harness.api.registerMap(provider, OfflineApi.map(mapsDir.resolve("shared"), OfflineApi.TAG));
+        harness.api.registerMap(provider, OfflineApi.map("shared", mapsDir.resolve("shared")));
 
-        // 同一路径(规范化后)再注册 → 路径派生 id 同源,必撞查重闸(★v1.8)
+        // 同一 id 再注册(后来者另起已落盘路径,佐证撞名与路径无关)→ 必撞查重闸
+        // (★v1.20:id 显式声明;路径先落盘以越过存在性闸,专测查重闸)
+        Files.createDirectories(mapsDir.resolve("shared_alias"));
         IllegalStateException duplicate = assertThrows(IllegalStateException.class,
                 () -> harness.api.registerMap(TestPlugins.named("another-plugin"),
-                        OfflineApi.map(mapsDir.resolve("shared"), OfflineApi.TAG)),
-                "重复注册同一路径 → 同一闸响亮抛(同一注册通道,20-D3)");
+                        OfflineApi.map("shared", mapsDir.resolve("shared_alias"))),
+                "重复注册同一 id → 同一闸响亮抛(同一注册通道,20-D3)");
         assertTrue(duplicate.getMessage().contains("先到者")
                 && duplicate.getMessage().contains("插件注册"), "点名先到者与其来源: " + duplicate.getMessage());
     }

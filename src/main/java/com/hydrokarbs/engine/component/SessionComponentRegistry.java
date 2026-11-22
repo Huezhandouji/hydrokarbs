@@ -27,7 +27,9 @@ import com.hydrokarbs.engine.session.SessionId;
  *
  * <p>职责:bind 登记(id 去重)→ verifyDependencies(缺必需依赖抛)→ createAll/
  * awakeAll/startAll 按<b>声明序</b>(装配序 = 声明序 = 派发序,14.30;装配期抛 →
- * <b>会话创建失败</b>,与运行期隔离不可混淆)→ tickAll/dispatchEvent 逐组件
+ * <b>会话创建失败</b>,与运行期隔离不可混淆)→ 运行期 attach 单件直传(★v1.19/37 号;
+ * D12:预检零落地、追加表尾、awake/start 逐钩 D9 隔离,会话不解散)→
+ * tickAll/dispatchEvent 逐组件
  * try/catch → D9 隔离(<b>会话不解散</b>);stopAll <b>逆序</b>无条件(无单例豁免);
  * 登记资源幂等统一回收;查找口({@link #get}/{@link #getAll}/{@link #byId})实现
  * {@link SessionComponentLookupPort}(svc 服务集的 components 成员)。
@@ -41,6 +43,10 @@ public final class SessionComponentRegistry implements SessionComponentLookupPor
 
     /** 声明序登记表:id → 绑定项(快照 + 实例引用;实例在 createAll 填入)。 */
     private final Map<String, Binding> bindingsById = new LinkedHashMap<>();
+
+    /** ★v1.19/37 号:createAll 存档的服务集——运行期附着 attach 的造件取物口;
+     *  null = 尚未装配(attach 的装配序护栏判据)。 */
+    private SessionServices svc;
 
     /** 每组件资源表(订阅注销/延时任务取消/显示移除的句柄统一挂这里)。 */
     private final Map<SessionComponent, List<AutoCloseable>> resourcesByComponent =
@@ -119,6 +125,7 @@ public final class SessionComponentRegistry implements SessionComponentLookupPor
     /** 按<b>声明序</b>逐条造组件(唯一创建点:工厂收 id 与 svc 成对;异常上抛 = 会话创建失败)。 */
     public void createAll(SessionServices svc) {
         Objects.requireNonNull(svc, "svc");
+        this.svc = svc;    // ★v1.19/37 号:存档服务集(运行期附着 attach 的取物口;单一存点)
         for (Map.Entry<String, Binding> entry : bindingsById.entrySet()) {
             SessionComponent created = entry.getValue().snapshot().factory().create(entry.getKey(), svc);
             Objects.requireNonNull(created, "created");
@@ -150,6 +157,81 @@ public final class SessionComponentRegistry implements SessionComponentLookupPor
     public void bridgeEventHooks() {
         SessionEventBus.Subscription bridge = bus.subscribe(SessionEvent.class, this::dispatchEvent);
         unownedResources.add(bridge);
+    }
+
+    // ── 运行期附着(★v1.19/37 号;D12 唯一运行期进入点;主线程) ──────────
+
+    /**
+     * 运行期附着单件(★v1.19/37 号;ADR-0025;§3.8;D12):创建期配方装配之外的唯一会话组件
+     * 进入点——显式/单会话/单件/原子/单向,无全局合并、无运行期拆卸,模式仍无权。
+     * <p><b>装配序护栏</b>:必须先经 {@link #createAll}(装配期存档 svc,造件取物口);
+     * 附着先于装配 → {@link IllegalStateException}。
+     * <p><b>预检零落地、无需回滚</b>(任一闸抛出时本表毫发无动):id 不在
+     * {@code bindingsById}(在 → {@link IllegalStateException},与 bind 同口径);
+     * {@code spec.freeze()} 快照的每个必需依赖被<b>当前既有绑定</b>满足(复用
+     * {@link #isProvidedByOther} 口径——附着前新件不在表内,自己不算自己的提供者,
+     * 缺 → {@link ComponentDependencyException} 点名)。<b>依赖解析时点不变式</b>:
+     * 必需依赖只对照附着时刻的绑定集——绑定集单调增长(只增不减),过闸即永续
+     * 成立,<b>不重验既有件</b>。
+     * <p><b>过闸后落地</b>(调用序即装配序,14.30 的运行期延伸):工厂
+     * {@code create(id, svc)}(null/id 不符查,同 createAll 口径,编程错误原样响亮
+     * 上抛)先于落表——<b>造件失败零落地、无回滚</b>(37号 §1-D9:造件抛时本表
+     * 毫发无动,id 不烧毁,同 id 重试不被误报撞 id,不存在半落地可见态)→
+     * {@link #bind} 与占位升级带实例一次落表(追加表尾,dissolve 逆序 stop 时
+     * 最先停)→ 登记资源桶 → {@code awake} → {@code start}——末两钩逐钩 try/catch 走既有
+     * {@link #quarantine}(D9:隔离单件、会话不解散;隔离即终态,跳过其后的钩)。
+     * 登记资源随 {@link #reclaimRegisteredResources()} 统一回收。
+     * <p><b>依赖方向</b>:后附着件可供给既有件的<b>可选</b>依赖——既有件对可选项
+     * 现取不缓存 + 运行期自查(14.27),后附着即从「缺席」变「在场」;既有件的必需
+     * 依赖不受影响(其过闸早于本件,绑定集单调)。
+     */
+    public void attach(String id, SessionComponent.Specification<?> spec) {
+        Objects.requireNonNull(id, "id");
+        Objects.requireNonNull(spec, "spec");
+        if (id.trim().isEmpty()) {
+            throw new IllegalArgumentException("Component id cannot be null or empty.");
+        }
+        if (svc == null) {
+            throw new IllegalStateException("运行期附着先于装配(createAll 未执行): 会话 "
+                    + sessionId.value() + " 组件 " + id + "(装配序护栏,★v1.19/37 号)");
+        }
+        // 预检(零落地,任一抛出本表无动):id 查重 + 必需依赖对照既有绑定集
+        if (bindingsById.containsKey(id)) {
+            throw new IllegalStateException("会话组件重复绑定同 id(编程错误): " + id
+                    + "(会话 " + sessionId.value() + ")");
+        }
+        SessionComponent.Specification.Snapshot snapshot = spec.freeze();
+        for (Class<? extends SessionComponent> required : snapshot.requiredTypes()) {
+            // 附着前新件不在表内:isProvidedByOther 只对照既有绑定,自己不算自己的提供者
+            if (!isProvidedByOther(id, required)) {
+                throw new ComponentDependencyException("会话 " + sessionId.value() + " 组件 " + id + "("
+                        + snapshot.descriptorLabel() + ") 缺必需依赖: " + required.getName());
+            }
+        }
+        // 过闸后落地:造件(id 一致性同 createAll)先于落表——失败零落地、无回滚
+        // (37号 §1-D9「一次走完、不存在半落地可见态」:造件抛/null/id 不符时本表
+        // 毫发无动,id 不烧毁,同 id 重试不被误报撞 id)→ bind + 升级带实例一次落表
+        // (追加表尾,dissolve 逆序 stop 时最先停)→ 资源桶 → awake/start
+        SessionComponent created = snapshot.factory().create(id, svc);
+        Objects.requireNonNull(created, "created");
+        if (created.id() == null || !created.id().equals(id)) {
+            throw new IllegalStateException("会话组件 id 与绑定不符: 期望 " + id
+                    + " 实际 " + created.id() + "(会话 " + sessionId.value() + ")");
+        }
+        bind(id, snapshot);
+        bindingsById.put(id, new Binding(snapshot, created));
+        resourcesByComponent.put(created, new ArrayList<>());
+        try {
+            created.awake();
+        } catch (Throwable t) {
+            quarantine(created, t, "awake");    // D9:隔离单件,会话不解散;隔离即终态,跳过 start
+            return;
+        }
+        try {
+            created.start();
+        } catch (Throwable t) {
+            quarantine(created, t, "start");
+        }
     }
 
     // ── 运行期派发(逐组件 try/catch → D9 隔离;会话不解散) ───────────

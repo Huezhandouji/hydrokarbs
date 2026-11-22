@@ -11,16 +11,18 @@ import com.hydrokarbs.engine.phase.MatchPhaseProvider;
  * 会话配方:单次贡献的建会话声明(D14 通道二;§7.3「受限开放」)——
  * {@link HydrokarbsApi#createSession} 的唯一参数形态(★v1.4;便捷工厂 {@link #of})。
  *
- * <p><b>合并序(D14;装配点唯一不变)</b>:已收录 provider 贡献(注册序,通道一)→
- * {@code extraComponents}——<b>贡献只发生在会话创建时,无运行期增删</b>;模式仍
- * 无权贡献。合并后统一过装配闸:组件 id 查重 / 缺必需依赖 → {@code createSession}
- * <b>响亮抛</b>(装配期失败代价低,§7.3)。
+ * <p><b>会话级组件的创建期进入点(★v1.19/37 号)</b>:
+ * {@code extraComponents}(配方直传;贡献通道一整体退场,无收录合并)——与运行期
+ * {@code SessionHandle#addSessionComponent} 附着(单件/单向)并称两大进入点;
+ * 模式仍无权贡献。统一过装配闸:
+ * 组件 id 查重 / 缺必需依赖 → {@code createSession} <b>响亮抛</b>(装配期失败
+ * 代价低,§7.3)。
  *
  * <p>{@code initialPhase} 首切换目标模式工厂(★v1.18/36 号,ADR-0024:切换/建会话
  * 时直传工厂,不经注册表查 id;工厂产出坏模板——build 抛 / 缺必需依赖——
  * {@code createSession} 响亮抛,§12.1 口径自「未注册 id」迁移);{@code initialMapId}
  * 钉图(空白 = 未指定;非空白置会话地图池<b>首位</b>,首切换自动挑图按池序,§3.2-A3;
- * 键 = 路径派生 id,★v1.8);{@code mapPool} 会话地图池;{@code extraComponents}
+ * 键 = 地图显式 id,★v1.20/38 号,ADR-0026);{@code mapPool} 会话地图池;{@code extraComponents}
  * 单次贡献组件描述符({@code Specification} 在 §7.2 白名单)。
  */
 public record SessionRecipe(MatchPhaseProvider initialPhase, Optional<String> initialMapId,

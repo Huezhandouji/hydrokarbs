@@ -329,8 +329,8 @@ class PhaseSwitchAtomicityTest {
     }
 
     /** 回退出厂空模式成功(★v1.13/31 号新例;★v1.18/36号:出厂工厂改装配直引,
-     *  不再经 SPI/注册表入册——零组件 + 空 mapTags 通配选图,执行失败后回退落位
-     *  全路径成功,成员全员成参赛者)。 */
+     *  不再经 SPI/注册表入册——零组件、无模式侧地图过滤(★v1.20:模式侧地图标签
+     *  通配口径随地图词料退场),执行失败后回退落位全路径成功,成员全员成参赛者)。 */
     @Test
     void factoryShippedEmptyPhaseServesAsFallbackLanding() throws Exception {
         List<String> boomLog = new ArrayList<>();

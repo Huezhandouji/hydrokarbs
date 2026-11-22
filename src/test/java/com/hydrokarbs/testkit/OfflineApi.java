@@ -2,7 +2,6 @@ package com.hydrokarbs.testkit;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -11,7 +10,6 @@ import java.util.logging.Logger;
 import com.hydrokarbs.api.HydrokarbsApiImpl;
 import com.hydrokarbs.engine.AttributeBag;
 import com.hydrokarbs.engine.EngineTicker;
-import com.hydrokarbs.engine.component.SessionComponentContributionRegistry;
 import com.hydrokarbs.engine.component.SessionComponent;
 import com.hydrokarbs.engine.event.SessionEventBus;
 import com.hydrokarbs.engine.phase.MatchPhase;
@@ -32,27 +30,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * api 集成测试基座(7.5;test 源集):真会话服务(假世界口/直通主线程/镜像挂接)+
  * 真地图目录(★v1.8 起无模板根,造数走 {@link MapTestKit})
- * + ⑨ 汇聚总线 + D14 贡献收录表
+ * + ⑨ 汇聚总线
  * + 真 {@link HydrokarbsApiImpl}——★42/★43/★51~★53/★54 的离线端到端底座
  * (镜像 {@code SwitchHarness} 2.3 装配先例;离线零 Bukkit 静态调用)。
  * ★v1.18/36号(ADR-0024):模式注册机制整链退场——建会话与切换目标改经
  * {@link MatchPhaseProvider} 工厂直传,本基座不再装配注册表与 SPI 发现;
  * 模式 id 唯一来源 = build() 产出的聚合根自身。
+ * ★v1.19/37号(ADR-0025):会话组件贡献通道(通道一)退场——本基座不再装配
+ * D14 贡献收录表,api 构造 4 参(会话/地图/汇聚总线/主线程执行器)。
  *
  * <p>组装口径:主线程执行器 = 直跑(切换完成点内联,与 SwitchHarness 同款);
  * 镜像挂接 = {@code sessionEventMirror(globalEvents::publish)}(生产行为的离线复刻,
  * 7.5 决策 12);会话创建后直调节拍器两拍推进首切实例(§16.4 三律①);回退 =
  * null(无回退,结束即散,31 号空串语义的工厂形态等价物)。
- * ★v1.7 起不再装配能力标签机制件(25 号修正案)。
+ * ★v1.7 起不再装配能力标签机制件(25 号修正案)。★v1.20 词料退场:地图声明
+ * 显式 id、无标签;模式侧地图标签机制随 31 号决策 B 表述退场——本基座便捷口
+ * 同步({@code phase} 去标签参,{@code map} 改显式 id 形态)。
  */
 public final class OfflineApi {
 
-    /** 共享测试标签(模式与注册式地图都带它,标签过滤可预期)。 */
-    public static final Set<String> TAG = Set.of("common");
-
     public final MapRegistry maps;
     public final SessionEventBus globalEvents;
-    public final SessionComponentContributionRegistry contributions;
     public final SessionServiceImpl service;
     public final EngineTicker ticker;
     public final HydrokarbsApiImpl api;
@@ -81,7 +79,6 @@ public final class OfflineApi {
         });
         this.maps = new MapRegistry();
         this.globalEvents = new SessionEventBus();
-        this.contributions = new SessionComponentContributionRegistry();
         this.service = new SessionServiceImpl.Builder()
                 .worlds(worlds)
                 .maps(maps)
@@ -93,8 +90,8 @@ public final class OfflineApi {
                 .logger(logger)
                 .build();
         this.ticker = new EngineTicker(null, service);         // Plugin 位传 null:不 start,直调驱动
-        this.api = new HydrokarbsApiImpl(service, maps, globalEvents,
-                contributions, Runnable::run);
+        // ★v1.19/37号(ADR-0025):贡献收录表随通道一退场——构造 4 参,无 contributions 传参。
+        this.api = new HydrokarbsApiImpl(service, maps, globalEvents, Runnable::run);
     }
 
     /** 建会话并推进到首切实例就位(真服务;两拍驱动,镜像 SwitchHarness.createSession)。 */
@@ -126,10 +123,9 @@ public final class OfflineApi {
                 : java.text.MessageFormat.format(record.getMessage(), params);
     }
 
-    /** 最小模式(标签可配;人数窗 0~100,空名册可切)。 */
-    public static MatchPhase phase(String id, Set<String> mapTags) {
+    /** 最小模式(★v1.20:模式侧地图标签随模式词料机制退场,通配语义见 resolveMap;人数窗 0~100,空名册可切)。 */
+    public static MatchPhase phase(String id) {
         return new MatchPhase.Builder(id)
-                .mapTags(mapTags)
                 .metadata(MatchPhaseMetadata.addTo(new AttributeBag.Builder(), false, 0, 100).build())
                 .build();
     }
@@ -139,8 +135,8 @@ public final class OfflineApi {
         return () -> phase;
     }
 
-    /** 最小注册式地图声明(带标签进约定键;世界目录落盘与注册由调用方自理)。 */
-    public static MapDefinition map(java.nio.file.Path worldDirectoryPath, Set<String> tags) {
-        return MapTestKit.declaration(worldDirectoryPath, tags);
+    /** 最小注册式地图声明(★v1.20 显式 id;世界目录落盘与注册由调用方自理)。 */
+    public static MapDefinition map(String id, java.nio.file.Path worldDirectoryPath) {
+        return new MapDefinition(id, worldDirectoryPath);
     }
 }

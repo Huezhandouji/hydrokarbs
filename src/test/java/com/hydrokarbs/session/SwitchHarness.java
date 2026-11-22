@@ -45,9 +45,6 @@ import com.hydrokarbs.testkit.OfflineAssembly;
  */
 final class SwitchHarness {
 
-    /** 共享测试标签(模式与地图都带它,零标签过滤干扰)。 */
-    static final Set<String> TAG = Set.of("common");
-
     /** ★v1.9(27 号)切换清场调用记录(from = 旧世界,to = 目标世界;次数与 from == to 断言用)。 */
     record WorldClear(World from, World to) {
     }
@@ -103,11 +100,11 @@ final class SwitchHarness {
         // release/discardSession 同写一份列表,主线程直跑下列表顺序即真实调用序。
         this.seamLog = seamOverride != null ? seamOverride : new ArrayList<>();
         // 自理临时父目录 + 注册式地图 m1/m2(★文件式装载通道已删,造数走 MapTestKit 注册 fixture;
-        // ★v1.8 无模板根——声明按路径直交)
+        // ★v1.8 无模板根——声明按路径直交;★v1.20:地图词料退场,注册不带标签)
         Path mapsDir = MapTestKit.newMapsDir();
         maps = new MapRegistry();
-        MapTestKit.registered(maps, mapsDir, "m1", TAG);
-        MapTestKit.registered(maps, mapsDir, "m2", TAG);
+        MapTestKit.registered(maps, mapsDir, "m1");
+        MapTestKit.registered(maps, mapsDir, "m2");
         Logger logger = Logger.getLogger("switch-harness");
         logger.setUseParentHandlers(false);
         logger.addHandler(new java.util.logging.Handler() {
@@ -205,7 +202,6 @@ final class SwitchHarness {
     static MatchPhase phase(String id, int min, int max,
                           LinkedHashMap<String, com.hydrokarbs.engine.component.MatchPhaseComponent.Specification<?>> specs) {
         MatchPhase.Builder builder = new MatchPhase.Builder(id)
-                .mapTags(TAG)
                 .metadata(MatchPhaseMetadata.addTo(new AttributeBag.Builder(), false, min, max).build());
         specs.forEach(builder::addComponent);
         return builder.build();

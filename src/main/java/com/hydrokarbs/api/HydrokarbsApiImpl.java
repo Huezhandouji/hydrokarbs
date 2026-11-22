@@ -12,7 +12,6 @@ import java.util.logging.Logger;
 
 import com.hydrokarbs.api.view.MapInfo;
 import com.hydrokarbs.engine.component.SessionComponent;
-import com.hydrokarbs.engine.component.SessionComponentContributionRegistry;
 import com.hydrokarbs.engine.event.SessionEvent;
 import com.hydrokarbs.engine.event.SessionEventBus;
 import com.hydrokarbs.engine.phase.MatchPhase;
@@ -30,17 +29,19 @@ import org.jspecify.annotations.NonNull;
 /**
  * {@link HydrokarbsApi} 实现体:薄委托(07 §7.2)——「查表 → 转换 → 委托」,零业务
  * 分支。查询/建会话只做解析与产句柄({@link SessionHandleImpl},★v1.15/33 号:
- * 控制与成员操作随句柄走,不在本类重复);会话组件显式注册走收录表响亮闸。
- * ★v1.18/36 号(ADR-0024):模式注册表/归属簿记({@code phaseClaims})/摘除回退
- * 编排随模式注册机制整体退场——模式工厂由建会话方经 {@code SessionRecipe} 直传,
- * 建会话前置校验 = 工厂产出坏模板响亮抛(拒载信号,§13.4 口径自「未注册 id」迁移)。
+ * 控制与成员操作随句柄走,不在本类重复)。★v1.18/36 号(ADR-0024):模式注册表/
+ * 归属簿记({@code phaseClaims})/摘除回退编排随模式注册机制整体退场——模式工厂
+ * 由建会话方经 {@code SessionRecipe} 直传,建会话前置校验 = 工厂产出坏模板响亮抛
+ * (拒载信号,§13.4 口径自「未注册 id」迁移)。★v1.19/37 号:会话组件贡献通道
+ * (通道一)整体退场——会话级组件唯一来源 = {@code recipe.extraComponents},
+ * 无收录表/显式注册面。
  *
- * <p><b>依赖面</b>(§16.2 允许集内):engine 契约 + 地图读面 + 事件总线 + 贡献
- * 收录表;主线程执行器构造注入(生产行 = {@code Threads::runOnMain},
+ * <p><b>依赖面</b>(§16.2 允许集内):engine 契约 + 地图读面 + 事件总线;
+ * 主线程执行器构造注入(生产行 = {@code Threads::runOnMain},
  * 本类不 import {@code util.Threads})。
  *
- * <p><b>L0 装配面</b>(不在冻结面):{@code unregisterMapsOf}/
- * {@code unregisterSessionComponentsOf} 仅供 {@code PluginDisableEvent} 兜底监听(14.38)。
+ * <p><b>L0 装配面</b>(不在冻结面):{@code unregisterMapsOf} 仅供
+ * {@code PluginDisableEvent} 兜底监听(14.38)。
  *
  * <p><b>线程契约</b>:本类各法均假定主线程(句柄面的异步纪律见
  * {@code SessionHandleImpl#switchPhase});订阅回调在事件发布线程。
@@ -52,23 +53,19 @@ public final class HydrokarbsApiImpl implements HydrokarbsApi {
     private final SessionService sessionService;
     private final MapRegistry mapRegistry;
     private final SessionEventBus globalEvents;
-    private final SessionComponentContributionRegistry contributions;
     private final Executor mainExecutor;
 
     /**
      * 依赖全量构造注入:engine 契约({@code sessionService})、地图目录
-     * ({@code mapRegistry})、汇聚总线({@code globalEvents})、贡献收录表
-     * ({@code contributions})、主线程执行器({@code mainExecutor},生产行 =
-     * {@code Threads::runOnMain})。null 即抛。
+     * ({@code mapRegistry})、汇聚总线({@code globalEvents})、主线程执行器
+     * ({@code mainExecutor},生产行 = {@code Threads::runOnMain})。null 即抛。
      */
     public HydrokarbsApiImpl(SessionService sessionService, MapRegistry mapRegistry,
                              SessionEventBus globalEvents,
-                             SessionComponentContributionRegistry contributions,
                              Executor mainExecutor) {
         this.sessionService = Objects.requireNonNull(sessionService, "sessionService");
         this.mapRegistry = Objects.requireNonNull(mapRegistry, "mapRegistry");
         this.globalEvents = Objects.requireNonNull(globalEvents, "globalEvents");
-        this.contributions = Objects.requireNonNull(contributions, "contributions");
         this.mainExecutor = Objects.requireNonNull(mainExecutor, "mainExecutor");
     }
 
@@ -104,9 +101,9 @@ public final class HydrokarbsApiImpl implements HydrokarbsApi {
         // 同位承接,§12.1 口径自「未注册 id」迁移)。
         MatchPhase initial = recipe.initialPhase().build();
         initial.verifyDependencies();
-        // 合并序(D14):①已收录 provider 贡献(注册序)→ ②recipe 单次贡献。
-        List<SessionComponent.Specification<?>> components = new ArrayList<>(contributions.merged());
-        components.addAll(recipe.extraComponents());
+        // 组件唯一来源 = recipe.extraComponents(★v1.19/37 号:贡献通道一整体
+        // 退场,无收录合并;配方直传、装配点唯一)。
+        List<SessionComponent.Specification<?>> components = recipe.extraComponents();
         // 钉图置池首(非空白钉图并入会话地图池池首,首切换自动挑图按池序 §3.2-A3)
         List<String> pool = new ArrayList<>(recipe.mapPool());
         String pinned = recipe.initialMapId().orElse("").strip();
@@ -167,28 +164,6 @@ public final class HydrokarbsApiImpl implements HydrokarbsApi {
         mapRegistry.unregister(provider, mapId);    // 幂等 no-op 在目录侧(20-D4)
     }
 
-    // ── HydrokarbsApi:会话组件显式注册(★v1.6;D14 通道一的显式面) ──────────
-
-    @Override
-    public void registerSessionComponents(@NotNull Plugin provider,
-                                          @NotNull List<SessionComponent.Specification<?>> specs) {
-        Objects.requireNonNull(provider, "provider");
-        Objects.requireNonNull(specs, "specs");
-        // 干跑合并校验在收录表内响亮抛(显式注册可捕获;注册失败 = 拒载信号)。
-        contributions.register(provider, specs);
-        LOG.log(Level.INFO, "Session component contributions registered: provider={0}, {1} spec(s)",
-                new Object[] { provider.getName(), specs.size() });
-    }
-
-    @Override
-    public void unregisterSessionComponents(@NotNull Plugin provider) {
-        Objects.requireNonNull(provider, "provider");
-        if (contributions.unregister(provider)) {      // 幂等:未收录静默(D14)
-            LOG.log(Level.INFO, "Session component contributions removed: {0}",
-                    provider.getName());
-        }
-    }
-
     // ── L0 装配面:PluginDisableEvent 兜底摘除(不在 HydrokarbsApi 冻结面;14.38) ──
 
     /**
@@ -204,14 +179,6 @@ public final class HydrokarbsApiImpl implements HydrokarbsApi {
                         new Object[] { mapId, refused.getMessage() });
             }
         }
-    }
-
-    /**
-     * 摘除某提供方的全部会话组件贡献(★v1.6;兜底监听专用):后续会话不再合并
-     * (已装配会话不受影响——无运行期拆卸,随 dissolve 自然消亡,D14)。幂等。
-     */
-    public void unregisterSessionComponentsOf(org.bukkit.plugin.Plugin provider) {
-        unregisterSessionComponents(provider);
     }
 
     // ── HydrokarbsApi:目录 ────────────────────────────────────────────
@@ -235,10 +202,9 @@ public final class HydrokarbsApiImpl implements HydrokarbsApi {
         return new SessionHandleImpl(session.id(), sessionService, mainExecutor);
     }
 
-    /** 地图 → 快照(★v1.8 视图收缩:id 路径派生,tags 取声明 {@link MapDefinition#tags()} 唯一读口,reset 取声明字段)。 */
+    /** 地图 → 快照(★v1.8 视图收缩;★v1.20 词料退场:id = 声明显式 id,reset 取声明字段,两参构造)。 */
     private MapInfo toMapInfo(MapDefinition map) {
-        return new MapInfo(map.id(), map.tags(),
-                map.resetStrategy().name());
+        return new MapInfo(map.id(), map.resetStrategy().name());
     }
 
     /**

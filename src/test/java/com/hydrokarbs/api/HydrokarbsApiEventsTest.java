@@ -34,9 +34,9 @@ import com.hydrokarbs.testkit.OfflineApi;
  */
 class HydrokarbsApiEventsTest {
 
-    /** 初始模式假工厂(★v1.18/36号,ADR-0024:建会话改工厂直传)。 */
+    /** 初始模式假工厂(★v1.18/36号,ADR-0024:建会话改工厂直传;★v1.20 词料退场:phase 去标签参)。 */
     private static final MatchPhaseProvider PHASE =
-            OfflineApi.provider(OfflineApi.phase("probe_mode", OfflineApi.TAG));
+            OfflineApi.provider(OfflineApi.phase("probe_mode"));
     /** 工厂产出的模式 id(切换完成事件载荷断言用)。 */
     private static final String PHASE_ID = "probe_mode";
 
@@ -49,9 +49,9 @@ class HydrokarbsApiEventsTest {
     void setUp() {
         // ★v1.18/36号:模式注册表退场——基座不再收预造模式,工厂由用例直传。
         harness = new OfflineApi(FakeWorldPort.immediate());
-        // 注册式地图(标签 common):让首切实例就位(★文件式装载通道已删,造数走 MapTestKit;
-        // ★v1.8 无模板根——声明目录落盘挂点即 @TempDir)
-        MapTestKit.registered(harness.maps, tempDir, "file_map", OfflineApi.TAG);
+        // 注册式地图:让首切实例就位(★文件式装载通道已删,造数走 MapTestKit;
+        // ★v1.8 无模板根——声明目录落盘挂点即 @TempDir;★v1.20 词料退场——无标签参)
+        MapTestKit.registered(harness.maps, tempDir, "file_map");
     }
 
     // ── ★43 订阅三命题 ──────────────────────────────────────────────

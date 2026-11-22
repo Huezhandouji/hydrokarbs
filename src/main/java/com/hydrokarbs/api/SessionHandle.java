@@ -5,16 +5,20 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 import com.hydrokarbs.api.view.SessionInfo;
+import com.hydrokarbs.engine.component.SessionComponent;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.JoinResult;
 import com.hydrokarbs.engine.session.LeaveReason;
 import com.hydrokarbs.engine.session.MatchPhaseSelection;
 import com.hydrokarbs.engine.session.SwitchResult;
+import org.jetbrains.annotations.NotNull;
 
 /**
  * 会话控制句柄(★v1.15/33 号;ADR-0021):单个会话的控制与信息面——原
  * {@code HydrokarbsApi} 上 {@code switchPhase(sessionId,…)}/{@code joinSession}/
  * {@code leaveSession} 三法的会话侧形态(冻结面合法重录,07 §7.2)。
+ * <b>方法面 6 法</b>(★v1.19/37 号,ADR-0025;注:33 号五法之外,37 号新增运行期
+ * 附着口 {@link #addSessionComponent}——D12 会话组件实例唯一运行期进入点,§3.8)。
  *
  * <p><b>不可变定位器</b>:句柄只持会话 id 与委托,不持活 {@code Session}/名册/实例
  * 引用——每次操作现解析目标会话(「现取不缓存」纪律向控制面的延伸,14.31 同款);
@@ -66,4 +70,27 @@ public interface SessionHandle {
      * 请自行再回主线程。
      */
     CompletableFuture<SwitchResult> switchPhase(MatchPhaseSelection target, Handoff payload);
+
+    /**
+     * 向本会话附着<b>一个</b>会话级组件(★v1.19/37 号;ADR-0025;D12)——会话组件
+     * 实例两大进入点之一(另一 = 创建期配方装配 {@code SessionRecipe#extraComponents})。
+     * 与后者的形状不对称<b>有意</b>:创建期 = 声明式整份蓝图(List,一次性,失败 =
+     * 会话创建失败);运行期 = 命令式单步(单件,逐次)——勿「统一」。
+     * <p>①单件;②主线程<b>同步</b>(预检过闸即当场生效,{@code awake}/
+     * {@code start} 跑完才返回);③<b>响亮抛</b>——{@link IllegalStateException}
+     * (组件 id 撞既有绑定 / 会话已消亡或不在 {@code RUNNING} / 有切换排队)与
+     * {@code ComponentDependencyException}(必需依赖不被当前既有绑定满足,
+     * {@code isProvidedByOther}「自己不算自己」),失败零落地(主线程单点天然原子,
+     * 无回滚机制);④窗口守卫:仅 {@code RUNNING} 且无挂起切换,ENDING/
+     * SWITCHING/DISSOLVING/切换排队中/会话已消亡 → 同抛点名(已裁决:ENDING 不
+     * 放行);⑤只进不出——无拆卸、无替换、已隔离件不复活;调用序 = 声明序 =
+     * 装配序(14.30 的运行期延伸),附着件追加绑定表尾部、stop 逆序最先停,登记
+     * 资源随 dissolve 统一回收。
+     * <p>附着不重验既有件(绑定集单调增长);后附着件可供给既有件的可选依赖
+     * (可选依赖运行期自查、现取不缓存,14.27);先附着件不可能必需依赖后附着件
+     * (特性非缺陷)。组件 id = 供给面类型简单名(单一落点
+     * {@code SessionServiceImpl#deriveComponentId})。行为性失败({@code awake}/
+     * {@code start} 抛)按既有 D9 隔离单件停用,<b>会话不解散</b>。
+     */
+    void addSessionComponent(@NotNull SessionComponent.Specification<?> spec);
 }

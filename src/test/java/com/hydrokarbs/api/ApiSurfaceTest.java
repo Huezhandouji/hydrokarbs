@@ -106,7 +106,8 @@ class ApiSurfaceTest {
             JoinResult.Rejected.class, LeaveReason.class, DissolveReason.class,
             SessionId.class,
             // ── engine.port 契约(19-D6 + JoinContext/JoinDecision 签名闭包;
-            //    AttributeBag 实为 engine 根,声明词料容器) ──
+            //    AttributeBag 实为 engine 根,模式词料容器——★v1.20 地图侧词料
+            //    退场,留册因模式侧 MatchPhaseMetadata 仍用) ──
             MatchPhaseInstanceServices.class, MatchPhaseInstancePort.class,
             SessionServices.class, SessionPort.class, MatchPhaseInstanceAccess.class,
             SessionView.class, JoinAdmission.class, JoinContext.class,
@@ -135,7 +136,7 @@ class ApiSurfaceTest {
             EmptyArenaComponent.class, EmptyArenaComponent.Spec.class,
             // ── map/ 读面(19-D6;registerMap 签名必需;★v1.8 瘦身后
             //    Bounds/RegionSet/NamedRegion/SpawnPoint/InteractPoint 随瘦身出册;
-            //    metadata 词料容器归 engine 根 AttributeBag) ──
+            //    ★v1.20 词料退场:显式 id 三分量,metadata/TAGS/tags 成员删除) ──
             MapDefinition.class);
 
     // ── 断言 ①:HydrokarbsApi 签名零非白名单类型(★44 前半) ────────────────
@@ -169,8 +170,9 @@ class ApiSurfaceTest {
             return;
         }
         // ★v1.6 技术修正(命题不变、非放宽):通配符/类型变量无「类型名」可判,
-        // 递归其上界——上界引用类型仍须过白名单(registerSessionComponents 的
-        // List<SessionComponent.Specification<?>> 是首个带通配符实参的签名)。
+        // 递归其上界——上界引用类型仍须过白名单(例 = SessionRecipe#extraComponents
+        // 分量的 List<SessionComponent.Specification<?>>;★v1.19/37号:原例随
+        // 贡献通道退场,换存续签名重述)。
         if (type instanceof java.lang.reflect.WildcardType wildcard) {
             for (Type bound : wildcard.getUpperBounds()) {
                 assertReferencedTypesAllowed(where, bound);
@@ -223,10 +225,19 @@ class ApiSurfaceTest {
      *  拒绝码「目标不在册」1 行删(码表恰 2 个)、
      *  SessionRecipe#initialPhase/of 与 MatchPhaseSelection#provider/of 工厂直传
      *  4 行重录、SessionCreated#initialPhaseId/of 2 行删改(事件载荷瘦身)、
-     *  MatchPhase#matchesMapTags 1 行追加(31 号决策 B 谓词迁入聚合根,基线 9 法 → 10 法)、
+     *  聚合根地图标签判据法 1 行追加(31 号决策 B 谓词迁入聚合根,基线 9 法 → 10 法)、
      *  模式模板只读端口随词根清零更名 → Access#/Services#phaseInfo 返回类型 2 行重录
      *  (原名含已退场 api 视图快照同词根,门禁违禁词根清零;终审钦点,端口存活仅更名)。
      *  重录背书 = ADR-0024/36号修正案。
+     *  ★v1.19/37号增量(ADR-0025):会话组件贡献通道(通道一)退场——HydrokarbsApi
+     *  注册/摘除两法 2 行删(11 法 → 9 法)、SessionHandle#addSessionComponent
+     *  附着口 1 行追加(句柄 5 → 6 法)。重录背书 = ADR-0025/37号修正案。
+     *  ★v1.20 词料退场增量(地图显式 id 与词料退场):MapInfo#tags 1 行删
+     *  (record 收缩两分量)、聚合根地图标签访问器与判据法 2 行删与
+     *  Builder 地图标签装配法 1 行删(模式↔地图标签判据整链退场,聚合根公开面 10 法 → 8 法)、
+     *  MapDefinition#TAGS/#metadata/#tags 3 行删(地图词料整体退场;#id 行签名不变,
+     *  显式 id 仍是第一分量,原行保留);MapRegistry 不在白名单,无基线行可删
+     *  (按标签查表法删除不显于本面)。基线行净删 7。
      *  由 {@code snapshotLines()} 同算法生成后粘贴;须先于 BASELINE 声明。 */
     private static final String BASELINE_TEXT = """
 com.hydrokarbs.api.EventSubscription#close():void
@@ -234,13 +245,11 @@ com.hydrokarbs.api.HydrokarbsApi#createSession(com.hydrokarbs.api.SessionRecipe)
 com.hydrokarbs.api.HydrokarbsApi#leaveSession(java.util.UUID):boolean
 com.hydrokarbs.api.HydrokarbsApi#maps():java.util.List
 com.hydrokarbs.api.HydrokarbsApi#registerMap(org.bukkit.plugin.Plugin,com.hydrokarbs.map.MapDefinition):com.hydrokarbs.api.view.MapInfo
-com.hydrokarbs.api.HydrokarbsApi#registerSessionComponents(org.bukkit.plugin.Plugin,java.util.List):void
 com.hydrokarbs.api.HydrokarbsApi#session(java.lang.String):java.util.Optional
 com.hydrokarbs.api.HydrokarbsApi#sessionOf(java.util.UUID):java.util.Optional
 com.hydrokarbs.api.HydrokarbsApi#sessions():java.util.List
 com.hydrokarbs.api.HydrokarbsApi#subscribeSessionEvents(java.util.function.Consumer):com.hydrokarbs.api.EventSubscription
 com.hydrokarbs.api.HydrokarbsApi#unregisterMap(org.bukkit.plugin.Plugin,java.lang.String):void
-com.hydrokarbs.api.HydrokarbsApi#unregisterSessionComponents(org.bukkit.plugin.Plugin):void
 com.hydrokarbs.api.SessionEventView#tick():long
 com.hydrokarbs.api.SessionEventView$ComponentQuarantined#cause():java.lang.String
 com.hydrokarbs.api.SessionEventView$ComponentQuarantined#componentId():java.lang.String
@@ -294,6 +303,7 @@ com.hydrokarbs.api.SessionEventView$PhaseSwitchStarted#session():com.hydrokarbs.
 com.hydrokarbs.api.SessionEventView$PhaseSwitchStarted#tick():long
 com.hydrokarbs.api.SessionEventView$PhaseSwitchStarted#to():java.lang.String
 com.hydrokarbs.api.SessionEventView$PhaseSwitchStarted#toString():java.lang.String
+com.hydrokarbs.api.SessionHandle#addSessionComponent(com.hydrokarbs.engine.component.SessionComponent$Specification):void
 com.hydrokarbs.api.SessionHandle#info():java.util.Optional
 com.hydrokarbs.api.SessionHandle#join(java.util.UUID):com.hydrokarbs.engine.session.JoinResult
 com.hydrokarbs.api.SessionHandle#leave(java.util.UUID,com.hydrokarbs.engine.session.LeaveReason):void
@@ -311,7 +321,6 @@ com.hydrokarbs.api.view.MapInfo#equals(java.lang.Object):boolean
 com.hydrokarbs.api.view.MapInfo#hashCode():int
 com.hydrokarbs.api.view.MapInfo#id():java.lang.String
 com.hydrokarbs.api.view.MapInfo#resetStrategy():java.lang.String
-com.hydrokarbs.api.view.MapInfo#tags():java.util.Set
 com.hydrokarbs.api.view.MapInfo#toString():java.lang.String
 com.hydrokarbs.api.view.SessionInfo#equals(java.lang.Object):boolean
 com.hydrokarbs.api.view.SessionInfo#hashCode():int
@@ -582,8 +591,6 @@ com.hydrokarbs.engine.phase.MatchPhase#description():java.util.List
 com.hydrokarbs.engine.phase.MatchPhase#displayName():net.kyori.adventure.text.Component
 com.hydrokarbs.engine.phase.MatchPhase#icon():org.bukkit.Material
 com.hydrokarbs.engine.phase.MatchPhase#id():java.lang.String
-com.hydrokarbs.engine.phase.MatchPhase#mapTags():java.util.Set
-com.hydrokarbs.engine.phase.MatchPhase#matchesMapTags(com.hydrokarbs.map.MapDefinition):boolean
 com.hydrokarbs.engine.phase.MatchPhase#meta():com.hydrokarbs.engine.AttributeBag
 com.hydrokarbs.engine.phase.MatchPhase#verifyDependencies():void
 com.hydrokarbs.engine.phase.MatchPhase$Builder#addComponent(java.lang.String,com.hydrokarbs.engine.component.MatchPhaseComponent$Specification):com.hydrokarbs.engine.phase.MatchPhase$Builder
@@ -591,7 +598,6 @@ com.hydrokarbs.engine.phase.MatchPhase$Builder#build():com.hydrokarbs.engine.pha
 com.hydrokarbs.engine.phase.MatchPhase$Builder#description(java.util.List):com.hydrokarbs.engine.phase.MatchPhase$Builder
 com.hydrokarbs.engine.phase.MatchPhase$Builder#displayName(net.kyori.adventure.text.Component):com.hydrokarbs.engine.phase.MatchPhase$Builder
 com.hydrokarbs.engine.phase.MatchPhase$Builder#icon(org.bukkit.Material):com.hydrokarbs.engine.phase.MatchPhase$Builder
-com.hydrokarbs.engine.phase.MatchPhase$Builder#mapTags(java.util.Set):com.hydrokarbs.engine.phase.MatchPhase$Builder
 com.hydrokarbs.engine.phase.MatchPhase$Builder#metadata(com.hydrokarbs.engine.AttributeBag):com.hydrokarbs.engine.phase.MatchPhase$Builder
 com.hydrokarbs.engine.phase.MatchPhase$ComponentEntry#descriptorType():java.lang.Class
 com.hydrokarbs.engine.phase.MatchPhase$ComponentEntry#equals(java.lang.Object):boolean
@@ -743,13 +749,10 @@ com.hydrokarbs.engine.session.TransitionIntent#hashCode():int
 com.hydrokarbs.engine.session.TransitionIntent#payload():com.hydrokarbs.engine.session.Handoff
 com.hydrokarbs.engine.session.TransitionIntent#target():com.hydrokarbs.engine.session.MatchPhaseSelection
 com.hydrokarbs.engine.session.TransitionIntent#toString():java.lang.String
-com.hydrokarbs.map.MapDefinition#TAGS:com.hydrokarbs.engine.AttributeBag$Key
 com.hydrokarbs.map.MapDefinition#equals(java.lang.Object):boolean
 com.hydrokarbs.map.MapDefinition#hashCode():int
 com.hydrokarbs.map.MapDefinition#id():java.lang.String
-com.hydrokarbs.map.MapDefinition#metadata():com.hydrokarbs.engine.AttributeBag
 com.hydrokarbs.map.MapDefinition#resetStrategy():com.hydrokarbs.engine.port.ResetStrategy
-com.hydrokarbs.map.MapDefinition#tags():java.util.Set
 com.hydrokarbs.map.MapDefinition#toString():java.lang.String
 com.hydrokarbs.map.MapDefinition#worldDirectoryPath():java.nio.file.Path""";
 

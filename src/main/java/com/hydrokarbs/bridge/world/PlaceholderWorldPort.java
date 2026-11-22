@@ -15,14 +15,15 @@ import com.hydrokarbs.map.MapDefinition;
  * 世界端口占位实现(装配垫片;接口不变,替换即生效)。
  *
  * <p>行为:获取 = 即时返回就绪句柄——不复制模板、不建副本目录,世界对象按
- * 声明路径派生的目录名查找,缺席时回落服务器主世界(副本语义/引用计数/还原
+ * 地图 id 查找(★v1.20:id 显式声明,不再由路径派生),缺席时回落服务器主世界
+ * (副本语义/引用计数/还原
  * 策略全部留给真实现);释放 = 立即完成的空操作。链路与真实现同构,零改动换实现。
  */
 public final class PlaceholderWorldPort implements WorldPort {
 
     @Override
     public CompletableFuture<WorldHandle> acquire(MapDefinition map, SessionId forSession) {
-        World world = Bukkit.getWorld(map.id());    // 查找基准 = 声明路径派生的目录名
+        World world = Bukkit.getWorld(map.id());    // 查找基准 = 地图 id(显式声明)
         if (world == null) {
             world = Bukkit.getWorlds().isEmpty() ? null : Bukkit.getWorlds().get(0);
         }

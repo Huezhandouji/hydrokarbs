@@ -41,7 +41,7 @@ import com.hydrokarbs.testkit.ProbeComponent;
  *       FALLBACK_DISSOLVE 解散 + 成员安置;</li>
  *   <li>回退工厂 build 抛 → 回退切换被拒 → SEVERE(带 detail)+ 解散。</li>
  * </ol>
- * 附:模式侧空 mapTags = 通配任意地图(31 号决策 B);模式元数据零键 = 中性缺省
+ * 附:模式元数据零键 = 中性缺省
  * (min=0/上限全开,经 MatchPhaseMetadata 读法)。引擎源码零模式字面量(§14.21)。
  */
 @Timeout(30)
@@ -191,26 +191,26 @@ class NeutralDefaultsSemanticsTest {
                 "二级兜底 SEVERE 日志原样(dissolveNow 终态行): " + harness.logLines);
     }
 
-    // ── ④ 模式侧空 mapTags = 通配任意地图(31 号决策 B):无 mapId 直切成功 ──
+    // ── ④ 无 mapId 直切:候选 = 全目录 ∩ 会话地图池,装载序第一张(★v1.20:模式侧
+    //    地图标签过滤随地图词料退场,原 31 号决策 B 表述退场) ──
 
     @Test
-    void emptyMapTagsPhaseResolvesMapByWildcardAndSwitches() throws Exception {
-        // 空 mapTags 模式(harness 的便捷口固定带 TAG,这里显式 Build 以落空集)
-        MatchPhase wild = new MatchPhase.Builder("wild")
+    void unspecifiedMapIdResolvesFirstPoolMapAndSwitches() throws Exception {
+        MatchPhase plain = new MatchPhase.Builder("plain")
                 .metadata(MatchPhaseMetadata.addTo(new AttributeBag.Builder(), false, 0, 100).build())
                 .build();
-        MatchPhaseProvider wildProvider = SwitchHarness.provider(wild);
+        MatchPhaseProvider plainProvider = SwitchHarness.provider(plain);
         SwitchHarness harness = new SwitchHarness(SwitchHarness.provider(SwitchHarness.phase("fb", 0, 100)));
         Session session = harness.createSession("s1",
                 SwitchHarness.provider(SwitchHarness.phase("fb", 0, 100)));
 
-        var future = harness.service.switchPhase(session.id(), forceSel(wildProvider), Handoff.empty());
+        var future = harness.service.switchPhase(session.id(), forceSel(plainProvider), Handoff.empty());
         harness.ticker.tickAll();
         harness.ticker.tickAll();
 
         assertInstanceOf(SwitchResult.Succeeded.class, future.get(2, TimeUnit.SECONDS),
-                "空 mapTags 通配:装载序第一张池内图可解析(31 号决策 B)");
-        assertEquals("wild", session.currentInstance().orElseThrow().phaseId(), "直切实例就位");
+                "无 mapId 直切:装载序第一张池内图可解析(候选只由会话地图池裁剪)");
+        assertEquals("plain", session.currentInstance().orElseThrow().phaseId(), "直切实例就位");
     }
 
     // ── ⑤ 模式元数据零键 = 中性缺省:非 force 人数窗仍按约定键读法裁决 ──────
@@ -219,7 +219,6 @@ class NeutralDefaultsSemanticsTest {
     void noKeyMetadataPhaseDefaultsToNeutralWindowAndSwitches() throws Exception {
         // 零键模式:.metadata(AttributeBag.empty())——不写任何约定键(min/max 缺席)
         MatchPhase noKeys = new MatchPhase.Builder("nokeys")
-                .mapTags(SwitchHarness.TAG)
                 .metadata(AttributeBag.empty())
                 .build();
         MatchPhaseProvider noKeysProvider = SwitchHarness.provider(noKeys);

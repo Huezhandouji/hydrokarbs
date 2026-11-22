@@ -33,12 +33,11 @@ public final class OfflineAssembly {
     }
 
     /**
-     * 测试地图(最小声明;★v1.8 两参新形状——路径占位即声明目录名 test_map,
-     * metadata 传 {@link AttributeBag#empty()}(无标签声明);引擎实例装配不触文件系统,
-     * 无需真实落盘;注册场景请走 MapTestKit)。
+     * 测试地图(最小声明;★v1.20 显式 id 新形状——id 第一参与路径占位同取 test_map,
+     * 缺省策略 REUSE_DIRTY;引擎实例装配不触文件系统,无需真实落盘;注册场景请走 MapTestKit)。
      */
     public static MapDefinition map() {
-        return new MapDefinition(java.nio.file.Path.of("test_map"), AttributeBag.empty());
+        return new MapDefinition("test_map", java.nio.file.Path.of("test_map"));
     }
 
     /** 记录结束请求的会话测试桩(覆写非 final 方法)。 */
@@ -106,7 +105,7 @@ public final class OfflineAssembly {
         }
     }
 
-    /** 四件套拼装便捷口:按传入顺序 addComponent(声明序 = 入表序;mapTags 缺省空集)。 */
+    /** 四件套拼装便捷口:按传入顺序 addComponent(声明序 = 入表序;★v1.20:模式侧地图标签装配口随模式词料机制退场删除)。 */
     public static MatchPhase phase(String phaseId, LinkedHashMap<String, MatchPhaseComponent.Specification<?>> specs) {
         MatchPhase.Builder builder = new MatchPhase.Builder(phaseId)
                 .metadata(MatchPhaseMetadata.addTo(new AttributeBag.Builder(), false, 0, 100).build());

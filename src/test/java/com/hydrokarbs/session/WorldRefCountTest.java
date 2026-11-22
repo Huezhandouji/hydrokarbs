@@ -52,7 +52,8 @@ import com.hydrokarbs.testkit.OfflineAssembly;
  * ★17 世界零泄漏(§16.2/§3.7)——<b>首建后永久生效,不得为通过功能放宽本类断言</b>。
  * 检验对象 = {@link WorldPortImpl} 计数与处置逻辑(假 {@link WorldLoader} 驱动,
  * 百次循环离线可跑;真服抽查归 2.5 闭环,两处合计才是 ★17 完整证据)。★v1.8 起
- * 复制源 = 声明自带路径、副本名 = 路径派生 id + 会话短码(基准重写,非放宽)。
+ * 复制源 = 声明自带路径;★v1.20 起副本名 = 显式 id + 会话短码(id 不再由
+ * 目录名派生;基准重写,非放宽)。
  *
  * <p>覆盖:①100 次循环零泄漏;②并发合并计数;③两种处置策略;④缺声明目录;
  * ⑤准备超时;⑥REUSE_DIRTY 同会话复载不复制;⑦清残留路径边界;⑧discardSession
@@ -184,9 +185,9 @@ class WorldRefCountTest {
 
     private static final SessionId SESSION = new SessionId("arena-1");
 
-    /** 声明构造(★v1.8 新形状):路径 = {@code <declarations>/<id>},策略进约定键。 */
+    /** 声明构造(★v1.20 新形状):路径 = {@code <declarations>/<id>},id 显式声明,策略走三参构造。 */
     private static MapDefinition map(Path declarations, String id, ResetStrategy reset) {
-        return MapTestKit.declaration(declarations.resolve(id), Set.of("common"), reset);
+        return MapTestKit.declaration(id, declarations.resolve(id), reset);
     }
 
     private static void layTemplate(Path declarations, String mapId, String... files) throws IOException {
@@ -390,9 +391,12 @@ class WorldRefCountTest {
         assertEquals(0, rig.loader.createCount.get(), "缺声明目录不应触发加载");
 
         // 越出声明父目录的路径解析(..):声明路径构造期规范化,解析越界照旧走
-        // 同一失败路径,且副本根零新增(walk 含根目录自身,须剔除后计数)
-        CompletableFuture<WorldHandle> traversal =
-                rig.port.acquire(map(declarations, "../evil", ResetStrategy.TEMPLATE_RESTORE), SESSION);
+        // 同一失败路径,且副本根零新增(walk 含根目录自身,须剔除后计数)。
+        // ★v1.20:id 显式声明且须文件名安全——「..」入 id 会被构造闸拦下,
+        // 本形态改走合法 id + 越界路径,同一解析行为
+        MapDefinition escape = new MapDefinition("evil_copy",
+                declarations.resolve("../evil"), ResetStrategy.TEMPLATE_RESTORE);
+        CompletableFuture<WorldHandle> traversal = rig.port.acquire(escape, SESSION);
         assertThrows(ExecutionException.class, () -> traversal.get(5, TimeUnit.SECONDS));
         try (Stream<Path> walk = Files.walk(copies)) {
             assertEquals(0, walk.filter(path -> !path.equals(copies)).count(),
@@ -568,7 +572,7 @@ class WorldRefCountTest {
     }
 
     // ── ⑧ 会话销毁 discardSession(★v1.4:复用窗口 = 会话生命周期;
-    //    ★v1.8 断言族按新基准重写:复制源 = 声明路径,命名 = 路径派生 id) ──────
+    //    ★v1.8 断言族按新基准重写:复制源 = 声明路径;★v1.20 命名 = 显式 id) ──
 
     /**
      * ⑧a REUSE_DIRTY 主线:释放(模拟切换离开)保留 → 再获取复载不复制(复用语义
@@ -673,9 +677,10 @@ class WorldRefCountTest {
         Rig rig = new Rig(copies, gatedIo, 30_000L);
 
         // 最小会话装配:真会话服务 + 真世界端口(假载器、门闩 IO;回程口直跑)
-        // (★v1.8 新基准:注册式声明落盘 + 注册走 MapTestKit,缺省策略即 REUSE_DIRTY)
+        // (★v1.8 新基准:注册式声明落盘 + 注册走 MapTestKit,缺省策略即 REUSE_DIRTY;
+        // ★v1.20:地图词料退场,注册不带标签)
         MapRegistry maps = new MapRegistry();
-        MapTestKit.registered(maps, declarations, "late_e2e", Set.of("common"));
+        MapTestKit.registered(maps, declarations, "late_e2e");
         MapDefinition mapDef = maps.byId("late_e2e").orElseThrow();
         // ★v1.18/36号(ADR-0024):模式注册表与 Builder.phases 退场——初始模式改工厂
         // 直传;回退传 null = 结束即散(原空串无效回退语义的等价物,31 号)。

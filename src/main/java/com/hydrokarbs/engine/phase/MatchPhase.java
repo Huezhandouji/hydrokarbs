@@ -5,7 +5,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
 
 import net.kyori.adventure.text.Component;
@@ -25,9 +24,9 @@ import com.hydrokarbs.map.MapDefinition;
  * 模式聚合根:纯数据聚合 + 唯一有序组件描述符表(02-核心概念 §2.3)。
  *
  * <p>全类零行为分支:装配期两方法({@link #verifyDependencies} 与
- * {@link #createInstance})+ 只读判据一方法({@link #matchesMapTags},
- * ★v1.18/36号/ADR-0024 自注册目录静态谓词迁入聚合根);行为归组件,不改其余
- * 公开方法集(§2.8-决断二;★22 冻结为 9 个 → ★v1.18 追加判据后 10 个)。
+ * {@link #createInstance});行为归组件,不改其余公开方法集(§2.8-决断二;
+ * ★22 冻结为 9 个 → ★v1.18/36号 追加判据后 10 个 → ★v1.20 判据随地图词料
+ * 退场删除回 8 个)。
  *
  * <p>新增一个模式 = 用 Builder 拼组件表;模板进程级单例,build 后不可追加组件(A9)。
  */
@@ -37,8 +36,7 @@ public final class MatchPhase {
     private final Component displayName;
     private final List<Component> description;
     private final Material icon;                 // 入口牌子/GUI 用;未设置时为 null(消费方自理)
-    private final Set<String> mapTags;           // 支持哪些地图(按 MapDefinition.tags 匹配)
-    private final AttributeBag meta;             // 元数据 = AttributeBag 词料容器,约定键见 MatchPhaseMetadata,缺席 = 中性缺省;人数窗读取经 MatchPhaseMetadata 帮助方法(入场裁决已归组件)
+    private final AttributeBag meta;             // 元数据 = AttributeBag 词料容器,约定键见 MatchPhaseMetadata,缺席 = 中性缺省;人数窗读取经 MatchPhaseMetadata 帮助方法(入场裁决已归组件);★v1.20:模式侧地图标签字段随地图词料退场删除
 
     /** 唯一有序组件描述符表:LinkedHashMap,声明序 = 装配调用序 = 生命周期/事件派发序。 */
     private final Map<String, ComponentEntry> components;
@@ -48,12 +46,11 @@ public final class MatchPhase {
         this.displayName = builder.displayName;
         this.description = builder.description;
         this.icon = builder.icon;
-        this.mapTags = builder.mapTags;
         this.meta = builder.metadata;
         this.components = Collections.unmodifiableMap(new LinkedHashMap<>(builder.components));
     }
 
-    // ── 方法(两个装配期职责 + 一个只读判据) ─────────────────────
+    // ── 方法(两个装配期职责) ─────────────────────
 
     /**
      * 装配期依赖检查:缺必需依赖抛 {@link ComponentDependencyException}(算法见 §2.6)。
@@ -82,17 +79,6 @@ public final class MatchPhase {
         return new MatchPhaseInstance(this, session, map, world, handoff, engine);
     }
 
-    /**
-     * 模式↔地图匹配唯一判据(31 号决策 B;★v1.18/36号/ADR-0024:原注册目录静态
-     * 谓词随注册机制消亡迁入聚合根,本判据自此的唯一落点):模式侧 {@link #mapTags}
-     * 为空 = <b>通配</b>(接受任意地图,仍受会话地图池过滤);否则与地图侧
-     * {@link MapDefinition#tags()} 交集非空才匹配;地图侧空标签<b>不构成通配</b>。
-     * 切换准备 A3 的地图解析共用本判据;聚合根不认识任何地图装载目录。
-     */
-    public boolean matchesMapTags(MapDefinition map) {
-        return mapTags.isEmpty() || !Collections.disjoint(mapTags, map.tags());
-    }
-
     // ── 只读访问器(短名,非 JavaBean 的 getXxx;★22 方法集按这些名字冻结) ──
 
     public String id() {
@@ -109,10 +95,6 @@ public final class MatchPhase {
 
     public Material icon() {
         return icon;
-    }
-
-    public Set<String> mapTags() {
-        return mapTags;
     }
 
     public AttributeBag meta() {
@@ -171,7 +153,6 @@ public final class MatchPhase {
         private Component displayName;
         private List<Component> description;
         private Material icon;
-        private Set<String> mapTags = Set.of();
         private AttributeBag metadata;
         private final Map<String, ComponentEntry> components = new LinkedHashMap<>();
 
@@ -194,13 +175,6 @@ public final class MatchPhase {
 
         public Builder icon(Material icon) {
             this.icon = java.util.Objects.requireNonNull(icon, "icon");
-            return this;
-        }
-
-        /** 支持哪些地图(按 MapDefinition.tags 匹配);空集 = 通配任意地图(31 号决策 B,
-         *  仍受会话地图池过滤;地图侧 tags 为空不构成通配)。 */
-        public Builder mapTags(Set<String> tags) {
-            this.mapTags = Set.copyOf(java.util.Objects.requireNonNull(tags, "mapTags"));
             return this;
         }
 
