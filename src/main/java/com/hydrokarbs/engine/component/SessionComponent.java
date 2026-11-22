@@ -12,7 +12,7 @@ import com.hydrokarbs.engine.port.SessionServices;
 /**
  * 会话级组件基类(★v4;§2.5.1;§3.8):<b>每会话一份</b>、跨模式切换存活、随 dissolve 全灭;
  * 由会话装配声明({@code SessionSpec}),模式无权注册/增删(D4)。纪律照抄
- * {@link MatchModeComponent}(§2.4):只许 svc 字段 + 钩子 + Specification、基类不认识子类、
+ * {@link MatchPhaseComponent}(§2.4):只许 svc 字段 + 钩子 + Specification、基类不认识子类、
  * svc 构造期注入四条件(注入先于钩子/final 只注一次/未注入即抛/构造点唯一)。
  *
  * <p><b>派发</b>:声明序广播、{@code stop} 逆序且由框架<b>无条件</b>调用(无单例豁免,
@@ -77,7 +77,7 @@ public abstract class SessionComponent {
     public void stop() {
     }
 
-    // ── 装配期描述符(照抄 MatchModeComponent.Specification) ──
+    // ── 装配期描述符(照抄 MatchPhaseComponent.Specification) ──
 
     /**
      * 会话级装配描述符:声明「这个组件怎么造」——工厂、依赖类型、供给面(§2.5.1;§3.8)。

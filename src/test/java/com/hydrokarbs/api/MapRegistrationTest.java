@@ -19,10 +19,11 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.hydrokarbs.engine.session.DissolveReason;
 import com.hydrokarbs.engine.session.Handoff;
-import com.hydrokarbs.engine.session.MatchModeSelection;
+import com.hydrokarbs.engine.session.MatchPhaseSelection;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SwitchResult;
+import com.hydrokarbs.engine.phase.MatchPhaseProvider;
 import com.hydrokarbs.testkit.FakeWorldPort;
 import com.hydrokarbs.testkit.OfflineApi;
 import com.hydrokarbs.testkit.TestPlugins;
@@ -41,7 +42,9 @@ import com.hydrokarbs.testkit.TestPlugins;
  */
 class MapRegistrationTest {
 
-    private static final String MODE_ID = "probe_mode";
+    /** 初始模式假工厂(★v1.18/36号,ADR-0024:建会话/切换目标改工厂直传)。 */
+    private static final MatchPhaseProvider PHASE =
+            OfflineApi.provider(OfflineApi.phase("probe_mode", OfflineApi.TAG));
 
     @TempDir
     Path tempDir;
@@ -52,7 +55,8 @@ class MapRegistrationTest {
 
     @BeforeEach
     void setUp() {
-        harness = new OfflineApi(FakeWorldPort.immediate(), OfflineApi.mode(MODE_ID, OfflineApi.TAG));
+        // ★v1.18/36号:模式注册表退场——基座不再收预造模式,工厂由用例直传。
+        harness = new OfflineApi(FakeWorldPort.immediate());
         provider = TestPlugins.named("MapRegistrationTest-plugin");
         mapsDir = tempDir.resolve("maps");                  // 声明目录落盘挂点(★v1.8:无模板根约定)
     }
@@ -73,14 +77,14 @@ class MapRegistrationTest {
         assertTrue(harness.maps.byId("their_arena").isPresent(), "目录 byId 命中(可被切换解析)");
 
         // 开局:首切换按标签挑图(注册序;空目录 = 注册图即首张)
-        Session session = harness.createSession("s1", MODE_ID);
+        Session session = harness.createSession("s1", PHASE);
         assertEquals("their_arena", session.currentInstance().orElseThrow().view().map().id(),
-                "开局落在注册式地图上(★54「可被 switchMode 选中并开局」)");
+                "开局落在注册式地图上(★54「可被 switchPhase 选中并开局」)");
 
         // 指定图切换:注册式地图可被显式选中(20-D4:注册只交声明,世界照走 WorldPort;
         // ★v1.15/33 号:切换经会话句柄)
         CompletableFuture<SwitchResult> future = harness.api.session("s1").orElseThrow()
-                .switchMode(new MatchModeSelection(MODE_ID, Optional.of("their_arena2"), true),
+                .switchPhase(new MatchPhaseSelection(PHASE, Optional.of("their_arena2"), true),
                         Handoff.empty());
         harness.ticker.tickAll();
         assertInstanceOf(SwitchResult.Succeeded.class, future.join(), "指定注册图切换成功");
@@ -94,7 +98,7 @@ class MapRegistrationTest {
     void unregisterRemovesButRefusedWhileInUse() throws Exception {
         Files.createDirectories(mapsDir.resolve("their_arena"));
         harness.api.registerMap(provider, OfflineApi.map(mapsDir.resolve("their_arena"), OfflineApi.TAG));
-        Session session = harness.createSession("s1", MODE_ID);   // 正用 their_arena
+        Session session = harness.createSession("s1", PHASE);   // 正用 their_arena
 
         IllegalStateException refused = assertThrows(IllegalStateException.class,
                 () -> harness.api.unregisterMap(provider, "their_arena"),

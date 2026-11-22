@@ -11,8 +11,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import com.hydrokarbs.engine.component.ComponentRegistry;
-import com.hydrokarbs.engine.event.MatchModeInstanceEvent;
-import com.hydrokarbs.engine.port.MatchModeInstanceServices;
+import com.hydrokarbs.engine.event.MatchPhaseInstanceEvent;
+import com.hydrokarbs.engine.port.MatchPhaseInstanceServices;
 import com.hydrokarbs.testkit.FakeSelfPort;
 
 /**
@@ -25,18 +25,18 @@ class RuleBookComponentTest {
 
     // ── 测试自定义事件(事件词汇跟发布者走的消费者侧演练) ──────────
 
-    record Ping(int tick, long occurredAtMillis, String tag) implements MatchModeInstanceEvent {
+    record Ping(int tick, long occurredAtMillis, String tag) implements MatchPhaseInstanceEvent {
     }
 
-    record Pong(int tick, long occurredAtMillis, int amount) implements MatchModeInstanceEvent {
+    record Pong(int tick, long occurredAtMillis, int amount) implements MatchPhaseInstanceEvent {
     }
 
     // ── 装配工具 ────────────────────────────────────────────────
 
     private static RuleBookComponent book(List<Rule> rules) {
         FakeSelfPort self = new FakeSelfPort();
-        MatchModeInstanceServices services =
-                new MatchModeInstanceServices(self, new ComponentRegistry(), null);
+        MatchPhaseInstanceServices services =
+                new MatchPhaseInstanceServices(self, new ComponentRegistry(), null);
         return new RuleBookComponent.Spec(rules).create("rules", services);
     }
 
@@ -139,8 +139,8 @@ class RuleBookComponentTest {
     void contextReadsInstanceTick() {
         List<Long> ticks = new ArrayList<>();
         FakeSelfPort self = new FakeSelfPort();
-        MatchModeInstanceServices services =
-                new MatchModeInstanceServices(self, new ComponentRegistry(), null);
+        MatchPhaseInstanceServices services =
+                new MatchPhaseInstanceServices(self, new ComponentRegistry(), null);
         RuleBookComponent book = new RuleBookComponent.Spec(List.of(new Rule("tick-reader",
                 ev -> ev instanceof Ping,
                 ctx -> true,

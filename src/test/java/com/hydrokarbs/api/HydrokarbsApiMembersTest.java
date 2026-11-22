@@ -15,7 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.hydrokarbs.engine.AttributeBag;
-import com.hydrokarbs.engine.mode.MatchModeMetadata;
+import com.hydrokarbs.engine.phase.MatchPhaseMetadata;
+import com.hydrokarbs.engine.phase.MatchPhaseProvider;
 import com.hydrokarbs.engine.port.JoinDecision;
 import com.hydrokarbs.engine.session.JoinResult;
 import com.hydrokarbs.engine.session.LeaveReason;
@@ -38,8 +39,12 @@ import com.hydrokarbs.testkit.OfflineApi;
  */
 class HydrokarbsApiMembersTest {
 
-    private static final String MODE_ID = "probe_mode";
-    private static final String GATED_MODE_ID = "gated_mode";
+    /** 初始/回退目标的假工厂(★v1.18/36号,ADR-0024:建会话改工厂直传,模式 id 唯一来源 = 聚合根自身)。 */
+    private static final MatchPhaseProvider PHASE =
+            OfflineApi.provider(OfflineApi.phase("probe_mode", OfflineApi.TAG));
+    /** gated_mode:入场裁决恒拒(Rejected 兜底链路的实例侧门)。 */
+    private static final MatchPhaseProvider GATED_PHASE =
+            OfflineApi.provider(gatedPhase("gated_mode"));
 
     @TempDir
     Path tempDir;
@@ -48,10 +53,8 @@ class HydrokarbsApiMembersTest {
 
     @BeforeEach
     void setUp() {
-        // gated_mode:入场裁决恒拒(Rejected 兜底链路的实例侧门)
-        harness = new OfflineApi(FakeWorldPort.immediate(),
-                OfflineApi.mode(MODE_ID, OfflineApi.TAG),
-                gatedMode(GATED_MODE_ID));
+        // ★v1.18/36号:模式注册表退场——基座不再收预造模式,工厂由用例直传。
+        harness = new OfflineApi(FakeWorldPort.immediate());
         // 注册式地图(标签 common):让首切实例就位——入场裁决在实例路径上才有门
         // (★文件式装载通道已删,造数走 MapTestKit 注册 fixture;★v1.8 无模板根)
         MapTestKit.registered(harness.maps, tempDir, "file_map", OfflineApi.TAG);
@@ -61,7 +64,7 @@ class HydrokarbsApiMembersTest {
 
     @Test
     void joinRegistersMemberAndReturnsJoined() {
-        harness.createSession("s1", MODE_ID);
+        harness.createSession("s1", PHASE);
         UUID alice = UUID.randomUUID();
 
         JoinResult result = harness.api.session("s1").orElseThrow().join(alice);
@@ -76,7 +79,7 @@ class HydrokarbsApiMembersTest {
 
     @Test
     void joinOnDissolvedSessionReturnsRejected() {
-        harness.createSession("ghost", MODE_ID);
+        harness.createSession("ghost", PHASE);
         SessionHandle ghost = harness.api.session("ghost").orElseThrow();
         harness.service.dissolve(new com.hydrokarbs.engine.session.SessionId("ghost"),
                 com.hydrokarbs.engine.session.DissolveReason.ADMIN);   // 句柄在手后会话消亡
@@ -98,22 +101,22 @@ class HydrokarbsApiMembersTest {
 
     @Test
     void joinRejectedByAdmissionGateBubblesThroughApi() {
-        harness.createSession("s1", GATED_MODE_ID);
+        harness.createSession("s1", GATED_PHASE);
         UUID alice = UUID.randomUUID();
 
         JoinResult result = harness.api.session("s1").orElseThrow().join(alice);
 
         JoinResult.Rejected rejected = assertInstanceOf(JoinResult.Rejected.class, result,
                 "实例入场裁决拒绝 → Rejected(★42 Rejected 兜底,D2 受控暴露)");
-        assertEquals("rejected-by-mode", rejected.reason());
+        assertEquals("rejected-by-phase", rejected.reason());
         assertTrue(rejected.detail().contains("测试拒绝"), "裁决原因透传: " + rejected.detail());
-        harness.createSession("s2", MODE_ID);      // 框架照常(拒绝是裁决,不是故障)
+        harness.createSession("s2", PHASE);      // 框架照常(拒绝是裁决,不是故障)
         assertFalse(harness.api.sessions().isEmpty());
     }
 
     @Test
     void leaveRemovesMemberAndIsIdempotent() {
-        harness.createSession("s1", MODE_ID);
+        harness.createSession("s1", PHASE);
         UUID alice = UUID.randomUUID();
         harness.api.session("s1").orElseThrow().join(alice);
 
@@ -133,8 +136,8 @@ class HydrokarbsApiMembersTest {
 
     @Test
     void leaveOnForeignSessionHandleIsNoOp() {
-        harness.createSession("s1", MODE_ID);
-        harness.createSession("s2", MODE_ID);
+        harness.createSession("s1", PHASE);
+        harness.createSession("s2", PHASE);
         UUID alice = UUID.randomUUID();
         harness.api.session("s2").orElseThrow().join(alice);   // alice 现属 s2
 
@@ -155,7 +158,7 @@ class HydrokarbsApiMembersTest {
 
     @Test
     void leaveWithQuitKeepsMemberInGraceWindow() {
-        harness.createSession("s1", MODE_ID);
+        harness.createSession("s1", PHASE);
         UUID alice = UUID.randomUUID();
         harness.api.session("s1").orElseThrow().join(alice);
 
@@ -171,7 +174,7 @@ class HydrokarbsApiMembersTest {
 
     @Test
     void leaveSessionRemovesMemberAndReturnsTrue() {
-        harness.createSession("s1", MODE_ID);
+        harness.createSession("s1", PHASE);
         UUID alice = UUID.randomUUID();
         harness.api.session("s1").orElseThrow().join(alice);
 
@@ -192,7 +195,7 @@ class HydrokarbsApiMembersTest {
 
     @Test
     void leaveSessionRemovesGraceWindowMember() {
-        harness.createSession("s1", MODE_ID);
+        harness.createSession("s1", PHASE);
         UUID alice = UUID.randomUUID();
         harness.api.session("s1").orElseThrow().join(alice);
         harness.api.sessionOf(alice).ifPresent(h -> h.leave(alice, LeaveReason.QUIT));   // 宽限在册
@@ -206,10 +209,10 @@ class HydrokarbsApiMembersTest {
     }
 
     /** 恒拒入场裁决的模式(Rejected 兜底链路;testkit AdmissionGateComponent)。 */
-    private static com.hydrokarbs.engine.mode.MatchMode gatedMode(String id) {
-        return new com.hydrokarbs.engine.mode.MatchMode.Builder(id)
+    private static com.hydrokarbs.engine.phase.MatchPhase gatedPhase(String id) {
+        return new com.hydrokarbs.engine.phase.MatchPhase.Builder(id)
                 .mapTags(OfflineApi.TAG)
-                .metadata(MatchModeMetadata.addTo(new AttributeBag.Builder(), false, 0, 100).build())
+                .metadata(MatchPhaseMetadata.addTo(new AttributeBag.Builder(), false, 0, 100).build())
                 .addComponent("gate", new AdmissionGateComponent.Spec(
                         player -> new JoinDecision(JoinDecision.Kind.REJECT, "测试拒绝")))
                 .build();

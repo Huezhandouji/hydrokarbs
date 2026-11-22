@@ -4,9 +4,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-import com.hydrokarbs.engine.component.MatchModeComponent;
-import com.hydrokarbs.engine.instance.MatchModeInstanceView;
-import com.hydrokarbs.engine.port.MatchModeInstanceServices;
+import com.hydrokarbs.engine.component.MatchPhaseComponent;
+import com.hydrokarbs.engine.instance.MatchPhaseInstanceView;
+import com.hydrokarbs.engine.port.MatchPhaseInstanceServices;
 import com.hydrokarbs.engine.port.SessionView;
 import com.hydrokarbs.map.MapDefinition;
 
@@ -20,7 +20,7 @@ import com.hydrokarbs.map.MapDefinition;
  *
  * <p>实例只读视图以嵌套适配器委托到 {@code svc()} 读口(无服务集直通口)。
  */
-public final class PhaseComponent extends MatchModeComponent {
+public final class PhaseComponent extends MatchPhaseComponent {
 
     private final List<PhaseSpec> phases;
     private final boolean loopOnFinish;
@@ -31,7 +31,7 @@ public final class PhaseComponent extends MatchModeComponent {
     private boolean started;
 
     /** 装配描述符:声明序 = 推进序;loopOnFinish 缺省 false = 停在末阶段。 */
-    public static final class Spec extends MatchModeComponent.Specification<PhaseComponent> {
+    public static final class Spec extends MatchPhaseComponent.Specification<PhaseComponent> {
 
         private final List<PhaseSpec> phases;
         private final boolean loopOnFinish;
@@ -50,12 +50,12 @@ public final class PhaseComponent extends MatchModeComponent {
         }
 
         @Override
-        public PhaseComponent create(String id, MatchModeInstanceServices svc) {
+        public PhaseComponent create(String id, MatchPhaseInstanceServices svc) {
             return new PhaseComponent(id, svc, phases, loopOnFinish);
         }
     }
 
-    PhaseComponent(String id, MatchModeInstanceServices svc, List<PhaseSpec> phases, boolean loopOnFinish) {
+    PhaseComponent(String id, MatchPhaseInstanceServices svc, List<PhaseSpec> phases, boolean loopOnFinish) {
         super(id, svc);
         this.phases = phases;
         this.loopOnFinish = loopOnFinish;
@@ -156,15 +156,15 @@ public final class PhaseComponent extends MatchModeComponent {
     }
 
     /** 实例只读视图(嵌套适配器,委托服务集读口)。 */
-    private MatchModeInstanceView view() {
+    private MatchPhaseInstanceView view() {
         return view;
     }
 
     /** 服务集背后的只读视图(等待型谓词求值的实参来源)。 */
-    private final class InstanceView implements MatchModeInstanceView {
+    private final class InstanceView implements MatchPhaseInstanceView {
 
         @Override
-        public <T extends MatchModeComponent> T component(Class<T> type) {
+        public <T extends MatchPhaseComponent> T component(Class<T> type) {
             return svc().components().get(type);
         }
 

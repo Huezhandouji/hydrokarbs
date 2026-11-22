@@ -11,11 +11,12 @@ import java.util.concurrent.CompletableFuture;
 
 import org.junit.jupiter.api.Test;
 
+import com.hydrokarbs.engine.phase.MatchPhase;
 import com.hydrokarbs.engine.session.DissolveReason;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.JoinResult;
 import com.hydrokarbs.engine.session.LeaveReason;
-import com.hydrokarbs.engine.session.MatchModeSelection;
+import com.hydrokarbs.engine.session.MatchPhaseSelection;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SessionPolicy;
@@ -39,7 +40,9 @@ class EngineTickerDriveOrderTest {
         int quarantines;
 
         ProbeSession(String id, List<String> steps, boolean failOnInstanceTick) {
-            super(new SessionSpec(new SessionId(id), "probe-mode", List.of()),
+            // ★v1.18/36号(ADR-0024):模式位改工厂直传(桩会话不驱动切换,占位工厂)。
+            super(new SessionSpec(new SessionId(id),
+                    () -> new MatchPhase.Builder("probe-mode").build(), List.of()),
                     SessionPolicy.defaults(SessionPolicy.Topology.ROTATION));
             roster().join(UUID.randomUUID(), 1L);
             this.steps = steps;
@@ -107,7 +110,7 @@ class EngineTickerDriveOrderTest {
         }
 
         @Override
-        public CompletableFuture<SwitchResult> switchMode(SessionId id, MatchModeSelection target, Handoff payload) {
+        public CompletableFuture<SwitchResult> switchPhase(SessionId id, MatchPhaseSelection target, Handoff payload) {
             throw new UnsupportedOperationException("本测试不消费");
         }
 

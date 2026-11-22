@@ -13,11 +13,12 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 import com.hydrokarbs.engine.component.ComponentRegistry;
-import com.hydrokarbs.engine.component.MatchModeComponent;
-import com.hydrokarbs.engine.instance.MatchModeInstance;
-import com.hydrokarbs.engine.port.MatchModeInstanceServices;
+import com.hydrokarbs.engine.component.MatchPhaseComponent;
+import com.hydrokarbs.engine.instance.MatchPhaseInstance;
+import com.hydrokarbs.engine.phase.MatchPhase;
+import com.hydrokarbs.engine.port.MatchPhaseInstanceServices;
 import com.hydrokarbs.engine.session.Handoff;
-import com.hydrokarbs.engine.session.MatchModeSelection;
+import com.hydrokarbs.engine.session.MatchPhaseSelection;
 import com.hydrokarbs.engine.session.TransitionIntent;
 import com.hydrokarbs.testkit.FakeSelfPort;
 import com.hydrokarbs.testkit.OfflineAssembly;
@@ -55,7 +56,7 @@ class EndGateComponentTest {
         }
 
         @Override
-        public Optional<GateVerdict> evaluate(com.hydrokarbs.engine.instance.MatchModeInstanceView ctx) {
+        public Optional<GateVerdict> evaluate(com.hydrokarbs.engine.instance.MatchPhaseInstanceView ctx) {
             evaluateCalls++;
             if (!hit) {
                 return Optional.empty();
@@ -63,7 +64,10 @@ class EndGateComponentTest {
             return Optional.of(new GateVerdict(
                     new MatchOutcome(MatchOutcome.Kind.WIN, "w-" + priority, outcomeReason),
                     withIntent
-                            ? Optional.of(new TransitionIntent(MatchModeSelection.of("target_" + priority), Handoff.empty()))
+                            // ★v1.18/36号(ADR-0024):去向选区改工厂直传(占位工厂,离线不驱动切换)。
+                            ? Optional.of(new TransitionIntent(
+                                    MatchPhaseSelection.of(() -> new MatchPhase.Builder("target_" + priority).build()),
+                                    Handoff.empty()))
                             : Optional.empty()));
         }
     }
@@ -74,8 +78,8 @@ class EndGateComponentTest {
         final EndGateComponent gate;
 
         Rig(EndCondition... conditions) {
-            MatchModeInstanceServices services =
-                    new MatchModeInstanceServices(self, new ComponentRegistry(), null);
+            MatchPhaseInstanceServices services =
+                    new MatchPhaseInstanceServices(self, new ComponentRegistry(), null);
             this.gate = new EndGateComponent.Spec(List.of(conditions)).create("endgate", services);
         }
     }
@@ -127,7 +131,7 @@ class EndGateComponentTest {
         a.gate.update();
         assertTrue(a.self.endCalls.get(0).transition().isPresent(), "有去向:结束货币携带意图");
         assertEquals("target_100",
-                a.self.endCalls.get(0).transition().orElseThrow().target().modeId());
+                a.self.endCalls.get(0).transition().orElseThrow().target().provider().build().id());
 
         StubCondition withoutIntent = new StubCondition(100, "without", false, true);
         Rig b = new Rig(withoutIntent);
@@ -139,8 +143,8 @@ class EndGateComponentTest {
     void allFourOutcomeKindsPassThroughUpdate() {
         for (MatchOutcome.Kind kind : MatchOutcome.Kind.values()) {
             FakeSelfPort self = new FakeSelfPort();
-            MatchModeInstanceServices services =
-                    new MatchModeInstanceServices(self, new ComponentRegistry(), null);
+            MatchPhaseInstanceServices services =
+                    new MatchPhaseInstanceServices(self, new ComponentRegistry(), null);
             EndGateComponent gate = new EndGateComponent.Spec(List.of(
                     new EndCondition() {
                         @Override
@@ -150,7 +154,7 @@ class EndGateComponentTest {
 
                         @Override
                         public Optional<GateVerdict> evaluate(
-                                com.hydrokarbs.engine.instance.MatchModeInstanceView ctx) {
+                                com.hydrokarbs.engine.instance.MatchPhaseInstanceView ctx) {
                             return Optional.of(new GateVerdict(
                                     new MatchOutcome(kind, null, "kind-" + kind), Optional.empty()));
                         }
@@ -171,14 +175,14 @@ class EndGateComponentTest {
     @Test
     void repeatedUpdateDoesNotReDisposeThroughContainerGuard() {
         StubCondition alwaysHits = new StubCondition(100, "always", true, true);
-        LinkedHashMap<String, MatchModeComponent.Specification<?>> specs = new LinkedHashMap<>();
+        LinkedHashMap<String, MatchPhaseComponent.Specification<?>> specs = new LinkedHashMap<>();
         specs.put("endgate", new EndGateComponent.Spec(List.of(alwaysHits)));
         specs.put("test", TestComponent.spec(new ArrayList<>()));
 
         OfflineAssembly.RecordingSession session = OfflineAssembly.session("s1");
         OfflineAssembly.FakePlatform platform = new OfflineAssembly.FakePlatform();
-        MatchModeInstance instance = OfflineAssembly.instance(
-                OfflineAssembly.mode("gate_test", specs), session, platform);
+        MatchPhaseInstance instance = OfflineAssembly.instance(
+                OfflineAssembly.phase("gate_test", specs), session, platform);
 
         instance.tick();   // 第一拍:命中 → 请求结束(ENDING 置位的外显 = 会话收到一次通知)
         assertEquals(1, session.endNotices.size(), "命中即通知会话一次");

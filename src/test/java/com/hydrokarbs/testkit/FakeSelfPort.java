@@ -5,23 +5,24 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.hydrokarbs.engine.event.MatchModeInstanceEvent;
-import com.hydrokarbs.engine.event.MatchModeInstanceEventBus;
-import com.hydrokarbs.engine.event.MatchModeInstanceEventPort;
+import com.hydrokarbs.engine.event.MatchPhaseInstanceEvent;
+import com.hydrokarbs.engine.event.MatchPhaseInstanceEventBus;
+import com.hydrokarbs.engine.event.MatchPhaseInstanceEventPort;
 import com.hydrokarbs.engine.instance.Participant;
-import com.hydrokarbs.engine.port.MatchModeInstancePort;
+import com.hydrokarbs.engine.port.MatchPhaseInstancePort;
 import com.hydrokarbs.engine.port.SessionView;
 import com.hydrokarbs.engine.session.EndResult;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.HandoffView;
-import com.hydrokarbs.engine.session.MatchModeSelection;
 import com.hydrokarbs.map.MapDefinition;
 
 /**
- * 假实例自面(组件单测用):tick 手动推进、end/later/switchTo 全记录、
+ * 假实例自面(组件单测用):tick 手动推进、end/later 全记录、
  * 事件口为真总线。零 Bukkit import(本接口面无 Bukkit 类型)。
+ * ★v1.18/36号(ADR-0024):实例级组件切换入口 switchTo 随 MatchPhaseInstancePort
+ * 收缩出册,本假件同步删记录(会话域 requestSwitch 与声明式 EndResult 不受影响)。
  */
-public final class FakeSelfPort implements MatchModeInstancePort {
+public final class FakeSelfPort implements MatchPhaseInstancePort {
 
     /** 手动推进的 tick 计数(测试按需 advance)。 */
     public int tickCount;
@@ -33,11 +34,8 @@ public final class FakeSelfPort implements MatchModeInstancePort {
     public final List<int[]> laterDelays = new ArrayList<>();
     public final List<Runnable> laterTasks = new ArrayList<>();
 
-    /** switchTo 调用记录。 */
-    public final List<MatchModeSelection> switchCalls = new ArrayList<>();
-
     /** 真事件总线(发布/订阅行为与容器一致)。 */
-    public final MatchModeInstanceEventBus bus = new MatchModeInstanceEventBus();
+    public final MatchPhaseInstanceEventBus bus = new MatchPhaseInstanceEventBus();
 
     private final Handoff handoff = Handoff.empty();
 
@@ -72,7 +70,7 @@ public final class FakeSelfPort implements MatchModeInstancePort {
     }
 
     @Override
-    public MatchModeInstanceEventPort events() {
+    public MatchPhaseInstanceEventPort events() {
         return bus;
     }
 
@@ -86,12 +84,6 @@ public final class FakeSelfPort implements MatchModeInstancePort {
     public void end(EndResult result) {
         endCalls.add(result);
     }
-
-    @Override
-    public void switchTo(MatchModeSelection target, Handoff payload) {
-        switchCalls.add(target);
-    }
-
 
     /** 2.6 增补:所属会话只读视图——假件无会话骨架,测试需要时覆写本字段。 */
     public SessionView sessionOverride;

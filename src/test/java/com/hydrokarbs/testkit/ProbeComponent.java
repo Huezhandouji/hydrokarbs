@@ -5,9 +5,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-import com.hydrokarbs.engine.component.MatchModeComponent;
-import com.hydrokarbs.engine.event.MatchModeInstanceEvent;
-import com.hydrokarbs.engine.port.MatchModeInstanceServices;
+import com.hydrokarbs.engine.component.MatchPhaseComponent;
+import com.hydrokarbs.engine.event.MatchPhaseInstanceEvent;
+import com.hydrokarbs.engine.port.MatchPhaseInstanceServices;
 import com.hydrokarbs.engine.session.EndResult;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.map.MapDefinition;
@@ -19,7 +19,7 @@ import com.hydrokarbs.map.MapDefinition;
  * 行为配置在描述符上,组件构造期捕获同一描述符引用(同一 Spec 跨模式共享时
  * 各自捕获互不串改——快照纪律与生产描述符一致)。
  */
-public final class ProbeComponent extends MatchModeComponent {
+public final class ProbeComponent extends MatchPhaseComponent {
 
     /** 交接键名(namespace = 组件实例 id,键随主人)。 */
     public static final String TOKEN_NAME = "carry";
@@ -28,14 +28,14 @@ public final class ProbeComponent extends MatchModeComponent {
     private final List<String> log;
     private int updates;
 
-    private ProbeComponent(String id, MatchModeInstanceServices svc, Spec spec) {
+    private ProbeComponent(String id, MatchPhaseInstanceServices svc, Spec spec) {
         super(id, svc);
         this.spec = spec;
         this.log = spec.log;
     }
 
     /** 探针描述符(失败点与行为全可配;默认只记录钩子)。 */
-    public static final class Spec extends MatchModeComponent.Specification<ProbeComponent> {
+    public static final class Spec extends MatchPhaseComponent.Specification<ProbeComponent> {
 
         private final List<String> log;
         private boolean createThrows;
@@ -102,7 +102,7 @@ public final class ProbeComponent extends MatchModeComponent {
         }
 
         @Override
-        public ProbeComponent create(String id, MatchModeInstanceServices svc) {
+        public ProbeComponent create(String id, MatchPhaseInstanceServices svc) {
             if (createThrows) {
                 log.add(id + ":create-throws");
                 throw new IllegalStateException(createMessage);
@@ -146,7 +146,7 @@ public final class ProbeComponent extends MatchModeComponent {
     }
 
     @Override
-    public void onEvent(MatchModeInstanceEvent event) {
+    public void onEvent(MatchPhaseInstanceEvent event) {
         log.add(id() + ":onEvent:" + event.getClass().getSimpleName());
     }
 

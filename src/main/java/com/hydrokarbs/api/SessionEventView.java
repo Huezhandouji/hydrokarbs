@@ -6,7 +6,7 @@ import com.hydrokarbs.engine.session.SessionId;
 
 /**
  * 会话事件快照族(★v1.1-D3;07 §7.1):不可变 record,八事件各一(Created/
- * MemberJoined/MemberLeft/MemberReconnected/ModeSwitchStarted/ModeSwitchCompleted/
+ * MemberJoined/MemberLeft/MemberReconnected/PhaseSwitchStarted/PhaseSwitchCompleted/
  * Dissolved/ComponentQuarantined),与引擎 {@code SessionEvent} 一一对应。
  *
  * <p><b>快照纪律</b>:不含活会话/活组件引用;枚举载荷({@code LeaveReason}/
@@ -14,7 +14,7 @@ import com.hydrokarbs.engine.session.SessionId;
  * (§0.5.3);{@code SessionId} 直接用引擎值类型(§7.2 白名单)。
  *
  * <p>{@code tick} 承载发布时刻毫秒时间戳({@code occurredAtMillis})——非引擎
- * tick 计数;{@code ModeSwitchCompleted#ok} 快照恒 true——引擎仅在切换成功后发布
+ * tick 计数;{@code PhaseSwitchCompleted#ok} 快照恒 true——引擎仅在切换成功后发布
  * (字段在册,语义演进留位)。
  *
  * <p>顺序承诺:单会话内事件有序;跨插件订阅者间不承诺送达顺序;实例事件不经本面暴露。
@@ -41,13 +41,13 @@ public sealed interface SessionEventView {
     record MemberReconnected(SessionId session, UUID player, long tick) implements SessionEventView {
     }
 
-    /** 模式切换开始(引擎 {@code ModeSwitchStarted};from/to 为模式 id,空串 = 无实例)。 */
-    record ModeSwitchStarted(SessionId session, String from, String to, long tick)
+    /** 模式切换开始(引擎 {@code PhaseSwitchStarted};from/to 为模式 id,空串 = 无实例)。 */
+    record PhaseSwitchStarted(SessionId session, String from, String to, long tick)
             implements SessionEventView {
     }
 
-    /** 模式切换完成(引擎 {@code ModeSwitchCompleted};{@code ok} 口径见接口注——快照恒 true)。 */
-    record ModeSwitchCompleted(SessionId session, String from, String to, boolean ok, long tick)
+    /** 模式切换完成(引擎 {@code PhaseSwitchCompleted};{@code ok} 口径见接口注——快照恒 true)。 */
+    record PhaseSwitchCompleted(SessionId session, String from, String to, boolean ok, long tick)
             implements SessionEventView {
     }
 

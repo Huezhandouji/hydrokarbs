@@ -11,6 +11,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 
+import com.hydrokarbs.engine.phase.MatchPhaseProvider;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.engine.session.SessionSpec;
@@ -28,20 +29,20 @@ class SessionComponentSurvivesSwitchTest {
     @Test
     void hundredSwitchesKeepSessionComponentIdentityAndCounters() throws Exception {
         List<String> log = new ArrayList<>();
-        SwitchHarness harness = new SwitchHarness("fb",
-                SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("mode-a", 0, 100),
-                SwitchHarness.mode("mode-b", 0, 100));
-        Session session = harness.createSession("s1", "mode-a",
+        // ★v1.18/36号(ADR-0024):切换目标改工厂直传。
+        MatchPhaseProvider modeA = SwitchHarness.provider(SwitchHarness.phase("mode-a", 0, 100));
+        MatchPhaseProvider modeB = SwitchHarness.provider(SwitchHarness.phase("mode-b", 0, 100));
+        SwitchHarness harness = new SwitchHarness(SwitchHarness.provider(SwitchHarness.phase("fb", 0, 100)));
+        Session session = harness.createSession("s1", modeA,
                 List.of(SessionProbeComponent.spec(log)));
 
         SessionProbeComponent probe = session.sessionComponents().get(SessionProbeComponent.class);
         long ticksDriven = 2;   // createSession 内两拍驱动(③ 步每拍恰一次 update)
 
         for (int i = 0; i < 100; i++) {
-            String target = i % 2 == 0 ? "mode-b" : "mode-a";
-            var future = harness.service.switchMode(session.id(),
-                    new com.hydrokarbs.engine.session.MatchModeSelection(target, Optional.empty(), true),
+            MatchPhaseProvider target = i % 2 == 0 ? modeB : modeA;
+            var future = harness.service.switchPhase(session.id(),
+                    new com.hydrokarbs.engine.session.MatchPhaseSelection(target, Optional.empty(), true),
                     Handoff.empty());
             harness.ticker.tickAll();   // ① 执行 B 段(挂起计划已就绪)
             harness.ticker.tickAll();   // 稳态一拍

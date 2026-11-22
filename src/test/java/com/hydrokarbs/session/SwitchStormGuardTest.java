@@ -17,11 +17,12 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-import com.hydrokarbs.engine.component.MatchModeComponent;
+import com.hydrokarbs.engine.component.MatchPhaseComponent;
 import com.hydrokarbs.engine.event.SessionEvent;
+import com.hydrokarbs.engine.phase.MatchPhaseProvider;
 import com.hydrokarbs.engine.session.EndResult;
 import com.hydrokarbs.engine.session.Handoff;
-import com.hydrokarbs.engine.session.MatchModeSelection;
+import com.hydrokarbs.engine.session.MatchPhaseSelection;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.engine.session.SessionPolicy;
 import com.hydrokarbs.engine.session.SessionState;
@@ -39,21 +40,23 @@ import com.hydrokarbs.testkit.ProbeComponent;
 @Timeout(30)
 class SwitchStormGuardTest {
 
+    /** 回退/基础模式工厂(★v1.18/36号,ADR-0024:切换目标改工厂直传)。 */
+    private static final MatchPhaseProvider FB = SwitchHarness.provider(SwitchHarness.phase("fb", 0, 100));
+    private static final MatchPhaseProvider BASE = SwitchHarness.provider(SwitchHarness.phase("base", 0, 100));
+
     /** 会话基础模式(无组件)与回退模式。 */
     private SwitchHarness harness() {
-        return new SwitchHarness("fb",
-                SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("base", 0, 100));
+        return new SwitchHarness(FB);
     }
 
     /** 豁免标记选区。 */
-    private static MatchModeSelection forceSel(String modeId) {
-        return new MatchModeSelection(modeId, Optional.empty(), true);
+    private static MatchPhaseSelection forceSel(MatchPhaseProvider provider) {
+        return new MatchPhaseSelection(provider, Optional.empty(), true);
     }
 
     /** 建好会话并完成首切实例(驻留自此起算)。 */
     private Session readySession(SwitchHarness harness) {
-        return harness.createSession("storm", "base");
+        return harness.createSession("storm", BASE);
     }
 
     /** 最短驻留内的非豁免外部请求被拒:detail 注明剩余 tick,且记 WARN。 */
@@ -62,9 +65,9 @@ class SwitchStormGuardTest {
         SwitchHarness harness = harness();
         Session session = readySession(harness);      // 切换完成时刻 = 会话 tick T
         SwitchResult.Rejected rejected = assertInstanceOf(SwitchResult.Rejected.class,
-                harness.service.switchMode(session.id(), MatchModeSelection.of("fb"), Handoff.empty())
+                harness.service.switchPhase(session.id(), MatchPhaseSelection.of(FB), Handoff.empty())
                         .get(2, TimeUnit.SECONDS));
-        assertEquals(SwitchResult.Reason.REJECTED_BY_TARGET_MODE, rejected.code());
+        assertEquals(SwitchResult.Reason.REJECTED_BY_TARGET_PHASE, rejected.code());
         assertTrue(rejected.detail().contains("驻留不足") && rejected.detail().contains("tick"),
                 "detail 注明剩余 tick: " + rejected.detail());
         assertTrue(harness.logLines.stream().anyMatch(line -> line.startsWith("WARNING") && line.contains("min dwell")),
@@ -77,12 +80,12 @@ class SwitchStormGuardTest {
     void forcedRequestIsExemptFromDwell() throws Exception {
         SwitchHarness harness = harness();
         Session session = readySession(harness);
-        var future = harness.service.switchMode(session.id(), forceSel("fb"), Handoff.empty());
+        var future = harness.service.switchPhase(session.id(), forceSel(FB), Handoff.empty());
         harness.ticker.tickAll();
         harness.ticker.tickAll();
         SwitchResult result = future.get(2, TimeUnit.SECONDS);
         assertInstanceOf(SwitchResult.Succeeded.class, result, "豁免标记放行(驻留 0 亦可切)");
-        assertEquals("fb", session.currentInstance().orElseThrow().modeId());
+        assertEquals("fb", session.currentInstance().orElseThrow().phaseId());
     }
 
     /** 时钟推过最短驻留后,非豁免请求放行(测试时钟 = 会话 tick 计数,量纲一致)。 */
@@ -93,12 +96,12 @@ class SwitchStormGuardTest {
         for (int i = 0; i < SessionPolicy.DEFAULT_MIN_DWELL_TICKS + 1; i++) {
             session.idleTimers();                     // 推进会话 tick 计数(内核节律)
         }
-        var future = harness.service.switchMode(session.id(), MatchModeSelection.of("fb"), Handoff.empty());
+        var future = harness.service.switchPhase(session.id(), MatchPhaseSelection.of(FB), Handoff.empty());
         harness.ticker.tickAll();
         harness.ticker.tickAll();
         SwitchResult result = future.get(2, TimeUnit.SECONDS);
         assertInstanceOf(SwitchResult.Succeeded.class, result, "推过最短驻留后放行");
-        assertEquals("fb", session.currentInstance().orElseThrow().modeId());
+        assertEquals("fb", session.currentInstance().orElseThrow().phaseId());
     }
 
     /** 防护②前半:SWITCHING 窗口内(挂起后、执行前)的第二请求得 SWITCH_IN_PROGRESS。 */
@@ -109,13 +112,13 @@ class SwitchStormGuardTest {
         for (int i = 0; i < SessionPolicy.DEFAULT_MIN_DWELL_TICKS + 1; i++) {
             session.idleTimers();
         }
-        CompletableFuture<SwitchResult> first = harness.service.switchMode(
-                session.id(), MatchModeSelection.of("fb"), Handoff.empty());
+        CompletableFuture<SwitchResult> first = harness.service.switchPhase(
+                session.id(), MatchPhaseSelection.of(FB), Handoff.empty());
         assertEquals(SessionState.SWITCHING, session.state(), "世界就绪后立即进入切换窗口(占位世界即时)");
         assertFalse(first.isDone(), "第一请求挂起中(B 段未执行)");
 
         SwitchResult.Rejected second = assertInstanceOf(SwitchResult.Rejected.class,
-                harness.service.switchMode(session.id(), MatchModeSelection.of("fb"), Handoff.empty())
+                harness.service.switchPhase(session.id(), MatchPhaseSelection.of(FB), Handoff.empty())
                         .get(2, TimeUnit.SECONDS));
         assertEquals(SwitchResult.Reason.SWITCH_IN_PROGRESS, second.code(), "窗口内重入被拒");
 
@@ -129,12 +132,11 @@ class SwitchStormGuardTest {
     @Test
     void autoSwitchWithinDwellIsRejectedThenPassesViaTickerAfterDwell() throws Exception {
         List<String> log = new ArrayList<>();
-        LinkedHashMap<String, MatchModeComponent.Specification<?>> specs = new LinkedHashMap<>();
+        LinkedHashMap<String, MatchPhaseComponent.Specification<?>> specs = new LinkedHashMap<>();
         specs.put("ender", new ProbeComponent.Spec(log).endAfter(1, EndResult.nowhere()));
-        SwitchHarness harness = new SwitchHarness("fb",
-                SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("base", 0, 100, specs));
-        Session session = readySession(harness);      // 实例 = base(带 ender 组件)
+        MatchPhaseProvider baseWithEnder = SwitchHarness.provider(SwitchHarness.phase("base", 0, 100, specs));
+        SwitchHarness harness = new SwitchHarness(FB);   // ★v1.18/36号:回退/初始模式均工厂直传
+        Session session = harness.createSession("storm", baseWithEnder);      // 实例 = base(带 ender 组件)
         List<SessionEvent> events = SwitchHarness.recordEvents(session);
 
         harness.ticker.tickAll();                     // ender 第一次 update → 请求结束 → ENDING
@@ -142,7 +144,7 @@ class SwitchStormGuardTest {
 
         harness.ticker.tickAll();                     // 处置拍:驻留 = 切完后的拍数,不足 → 回填重试
         assertEquals(SessionState.ENDING, session.state(), "驻留不足,回退被节流(结束请求回填保留)");
-        assertTrue(events.stream().noneMatch(e -> e instanceof SessionEvent.ModeSwitchStarted),
+        assertTrue(events.stream().noneMatch(e -> e instanceof SessionEvent.PhaseSwitchStarted),
                 "节流期间不发起回退切换");
 
         for (int i = 0; i < SessionPolicy.DEFAULT_MIN_DWELL_TICKS + 2; i++) {
@@ -151,9 +153,9 @@ class SwitchStormGuardTest {
         String beforeId = session.currentInstance().orElseThrow().id().value();
         harness.ticker.tickAll();                     // 节拍器驱动:放行发起(回退 force 切换 A 段挂起)
         harness.ticker.tickAll();                     // 节拍器驱动:执行 B 段
-        assertTrue(events.stream().anyMatch(e -> e instanceof SessionEvent.ModeSwitchStarted),
+        assertTrue(events.stream().anyMatch(e -> e instanceof SessionEvent.PhaseSwitchStarted),
                 "驻留满后经节拍器放行回退切换(开始事件)");
-        assertTrue(events.stream().anyMatch(e -> e instanceof SessionEvent.ModeSwitchCompleted),
+        assertTrue(events.stream().anyMatch(e -> e instanceof SessionEvent.PhaseSwitchCompleted),
                 "回退切换完成(完成事件)");
         assertNotEquals(beforeId, session.currentInstance().orElseThrow().id().value(),
                 "实例已换(放行的是真切换,目标 = 配置的回退 fb)");
@@ -163,12 +165,11 @@ class SwitchStormGuardTest {
     @Test
     void autoSwitchOutsideTickerStackIsRefused() throws Exception {
         List<String> log = new ArrayList<>();
-        LinkedHashMap<String, MatchModeComponent.Specification<?>> specs = new LinkedHashMap<>();
+        LinkedHashMap<String, MatchPhaseComponent.Specification<?>> specs = new LinkedHashMap<>();
         specs.put("ender", new ProbeComponent.Spec(log).endAfter(1, EndResult.nowhere()));
-        SwitchHarness harness = new SwitchHarness("fb",
-                SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("base", 0, 100, specs));
-        Session session = readySession(harness);
+        MatchPhaseProvider baseWithEnder = SwitchHarness.provider(SwitchHarness.phase("base", 0, 100, specs));
+        SwitchHarness harness = new SwitchHarness(FB);   // ★v1.18/36号:回退/初始模式均工厂直传
+        Session session = harness.createSession("storm", baseWithEnder);
 
         harness.ticker.tickAll();                     // 请求结束 → ENDING
         assertEquals(SessionState.ENDING, session.state());
@@ -186,20 +187,19 @@ class SwitchStormGuardTest {
 
     /**
      * 无显式去向的结束(★v1.13/31 号语义重写,冻结面随 31 号登记修测理由):
-     * 原用例 {@code stayTransitionReopensSameModeAfterDwellViaTicker} 断言
-     * 「STAY 同模式重开」(modeId/fromMode/toMode 均 base)——该语义随
+     * 原用例 {@code stayTransitionReopensSamePhaseAfterDwellViaTicker} 断言
+     * 「STAY 同模式重开」(phaseId/fromPhase/toPhase 均 base)——该语义随
      * {@code DefaultTransition} 枚举退场而消亡;重写为无显式去向 → 驻留满后
-     * <b>回落配置的回退模式</b>(fb),fromMode=base / toMode=fb、新实例非复用。
+     * <b>回落配置的回退模式</b>(fb),fromPhase=base / toPhase=fb、新实例非复用。
      */
     @Test
-    void noIntentEndFallsBackToConfiguredModeAfterDwellViaTicker() throws Exception {
+    void noIntentEndFallsBackToConfiguredPhaseAfterDwellViaTicker() throws Exception {
         List<String> log = new ArrayList<>();
-        LinkedHashMap<String, MatchModeComponent.Specification<?>> specs = new LinkedHashMap<>();
+        LinkedHashMap<String, MatchPhaseComponent.Specification<?>> specs = new LinkedHashMap<>();
         specs.put("ender", new ProbeComponent.Spec(log).endAfter(1, EndResult.nowhere()));
-        SwitchHarness harness = new SwitchHarness("fb",
-                SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("base", 0, 100, specs));
-        Session session = readySession(harness);
+        MatchPhaseProvider baseWithEnder = SwitchHarness.provider(SwitchHarness.phase("base", 0, 100, specs));
+        SwitchHarness harness = new SwitchHarness(FB);   // ★v1.18/36号:回退/初始模式均工厂直传
+        Session session = harness.createSession("storm", baseWithEnder);
         List<SessionEvent> events = SwitchHarness.recordEvents(session);
         String firstInstanceId = session.currentInstance().orElseThrow().id().value();
 
@@ -211,15 +211,15 @@ class SwitchStormGuardTest {
         harness.ticker.tickAll();                     // 执行
 
         // 回退目标 fb 零组件不会再请求结束——无显式去向的回退链到 fb 为终点
-        assertEquals("fb", session.currentInstance().orElseThrow().modeId(),
+        assertEquals("fb", session.currentInstance().orElseThrow().phaseId(),
                 "无显式去向 → 回落配置的回退模式(31 号;原 STAY 同模式重开语义随枚举退场)");
         assertFalse(session.currentInstance().orElseThrow().id().value().equals(firstInstanceId),
                 "新实例(不是旧实例复用)");
-        SessionEvent.ModeSwitchCompleted completed = events.stream()
-                .filter(e -> e instanceof SessionEvent.ModeSwitchCompleted)
-                .map(e -> (SessionEvent.ModeSwitchCompleted) e)
+        SessionEvent.PhaseSwitchCompleted completed = events.stream()
+                .filter(e -> e instanceof SessionEvent.PhaseSwitchCompleted)
+                .map(e -> (SessionEvent.PhaseSwitchCompleted) e)
                 .findFirst().orElseThrow();
-        assertEquals("base", completed.fromMode());
-        assertEquals("fb", completed.toMode());
+        assertEquals("base", completed.fromPhase());
+        assertEquals("fb", completed.toPhase());
     }
 }

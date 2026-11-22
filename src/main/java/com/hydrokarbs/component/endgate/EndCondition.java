@@ -2,7 +2,7 @@ package com.hydrokarbs.component.endgate;
 
 import java.util.Optional;
 
-import com.hydrokarbs.engine.instance.MatchModeInstanceView;
+import com.hydrokarbs.engine.instance.MatchPhaseInstanceView;
 
 /**
  * 纯函数判定器:给定实例视图,返回判定(03-会话与模式切换 §3.4)。
@@ -16,5 +16,5 @@ public interface EndCondition {
     int priority();
 
     /** 求值:返回 empty 表示本条未命中。 */
-    Optional<GateVerdict> evaluate(MatchModeInstanceView ctx);
+    Optional<GateVerdict> evaluate(MatchPhaseInstanceView ctx);
 }

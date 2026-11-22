@@ -35,17 +35,21 @@ import com.hydrokarbs.map.MapDefinition;
 
 /**
  * 第三方消费样例插件(13-扩展步骤 §13.4/§13.10/§13.11 落地版):真实消费
- * {@link HydrokarbsApi} 面——成员操作、事件订阅、SessionRecipe 建会话、注册式地图
- * (解包到本插件数据目录,★v1.8)、模式与会话组件显式注册(★v1.6)、api 缺席拒载
+ * {@link HydrokarbsApi} 面——成员操作、事件订阅、SessionRecipe 建会话(模式经
+ * 自持工厂直传,★v1.18/36 号)、注册式地图(解包到本插件数据目录,★v1.8)、
+ * 会话组件显式注册(★v1.6;模式注册面随 ★v1.18/36 号退场)、api 缺席拒载
  * (版本协商面已于 ★v1.14/32 号退场)、句柄只在实例字段(14.38)、禁 shade 断言
  * (14.35);外部能力 = 会话组件桥接({@link TheirSessionComponent})。
  *
  * <p><b>onEnable 固定顺序</b>(§13.4/§13.11):首行查 api 在场(缺席即拒载)→
- * registerMode(响亮抛 = 拒载信号)→ registerSessionComponents → 解包模板 →
- * 构造声明 → registerMap → 订阅事件 → 注册命令。玩家可控串一律
+ * 会话组件显式注册(收录闸响亮抛 = 拒载信号)→ 解包模板 →
+ * 构造声明 → registerMap → 订阅事件 → 注册命令(★v1.18/36 号:模式注册步骤
+ * 随注册机制退场——工厂自持字段直传,工厂产出坏模板改由建会话前置校验响亮抛,
+ * fail-fast 契约不变)。玩家可控串一律
  * {@code Component.text(...)},不过 MiniMessage。
- * <b>卸载善后(14.38)</b>:句柄显式 close;地图/模式/贡献显式反注册(正用摘除被拒
- * = 保留,20-D4;框架侧兜底仍在,显式反注册是防御性纪律)。
+ * <b>卸载善后(14.38)</b>:句柄显式 close;地图/贡献显式反注册(正用摘除被拒
+ * = 保留,20-D4;框架侧兜底仍在,显式反注册是防御性纪律;★v1.18/36 号:模式
+ * 反注册随注册机制退场,自持工厂无需善后)。
  */
 public final class TheirPlugin extends JavaPlugin {
 
@@ -66,6 +70,12 @@ public final class TheirPlugin extends JavaPlugin {
     private HydrokarbsApi api;
     /** 订阅句柄只在插件实例字段中持有(14.38;onDisable 显式 close)。 */
     private EventSubscription eventSubscription;
+    /**
+     * ★v1.18/36 号:自持模式工厂(模式注册机制退场,不再经框架收录);建会话经
+     * {@code SessionRecipe.of(工厂, mapId)} 直传,每次建会话/切换 build 新聚合,
+     * 模式 id 唯一来源 = 工厂 build() 产出的聚合根自身。
+     */
+    private final TheirPhaseFactory phaseFactory = new TheirPhaseFactory();
 
     @Override
     public void onEnable() {
@@ -75,9 +85,11 @@ public final class TheirPlugin extends JavaPlugin {
             setEnabled(false);
             return;
         }
-        // ★v1.6 显式注册(注册工厂/声明,不是注册成品;§13.4 步骤 2;D14 通道一):
-        // 注册闸响亮抛(build/依赖校验/重复 id)——异常上抛 = onEnable 失败 = 拒载信号
-        api.registerMode(this, new TheirModeFactory());
+        // ★v1.6 显式注册(注册声明,不是注册成品;§13.4 步骤 2;D14 通道一):
+        // 收录闸响亮抛(组件 id 查重/必需依赖)——异常上抛 = onEnable 失败 = 拒载信号。
+        // ★v1.18/36 号:模式注册步骤随注册机制退场——工厂自持(见 phaseFactory 字段),
+        // 建会话/切换直传;工厂产出坏模板 = createSession 前置校验响亮抛(fail-fast
+        // 契约不变,拒载信号移至建会话时点)
         api.registerSessionComponents(this, SESSION_COMPONENT_SPECS);
         registerTheirArenaMap();            // ★v1.2:解包 → 构造声明 → registerMap(14.39)
         subscribeSessionEvents();           // D3:句柄存实例字段
@@ -99,7 +111,7 @@ public final class TheirPlugin extends JavaPlugin {
                         + refused.getMessage());
             }
             api.unregisterSessionComponents(this);        // 镜像 unregisterMap 纪律(幂等;兜底仍存在)
-            api.unregisterMode(this, TheirModeFactory.MODE_ID);   // 幂等;兜底仍存在(回退编排同款)
+            // ★v1.18/36 号:模式反注册步骤随注册机制退场——模式无收录条目,自持工厂无需善后
         }
         api = null;
     }
@@ -115,7 +127,7 @@ public final class TheirPlugin extends JavaPlugin {
         if (view instanceof SessionEventView.Dissolved dissolved) {
             getLogger().info("[Board] Session dissolved: " + dissolved.session().value()
                     + " (reason " + dissolved.reason() + ")");
-        } else if (view instanceof SessionEventView.ModeSwitchCompleted completed) {
+        } else if (view instanceof SessionEventView.PhaseSwitchCompleted completed) {
             getLogger().info("[Board] Switch completed: " + completed.session().value()
                     + " " + completed.from() + " -> " + completed.to());
         }
@@ -168,14 +180,11 @@ public final class TheirPlugin extends JavaPlugin {
                                             StringArgumentType.getString(ctx, "sessionId")))))
                     .then(Commands.literal("leave")
                             .executes(this::leaveCommand))
-                    .then(Commands.literal("recipe")
-                            .then(Commands.argument("modeId", StringArgumentType.word())
+                    .then(Commands.literal("recipe")   // ★v1.18/36 号:模式改自持工厂直传,phaseId 参数节点退场(两形态 = /their recipe [mapId])
+                            .executes(ctx -> recipeCommand(ctx, null))
+                            .then(Commands.argument("mapId", StringArgumentType.word())
                                     .executes(ctx -> recipeCommand(ctx,
-                                            StringArgumentType.getString(ctx, "modeId"), null))
-                                    .then(Commands.argument("mapId", StringArgumentType.word())
-                                            .executes(ctx -> recipeCommand(ctx,
-                                                    StringArgumentType.getString(ctx, "modeId"),
-                                                    StringArgumentType.getString(ctx, "mapId"))))))
+                                            StringArgumentType.getString(ctx, "mapId")))))
                     .then(Commands.literal("events")
                             .executes(this::toggleEventsCommand));
             event.registrar().register(root.build(),
@@ -219,11 +228,16 @@ public final class TheirPlugin extends JavaPlugin {
         return 1;
     }
 
-    /** D14 通道二:SessionRecipe 单次建会话(查重/缺依赖响亮拒,装配期失败就地提示)。★v1.15/33 号:createSession 返回句柄。 */
-    private int recipeCommand(CommandContext<CommandSourceStack> ctx, String modeId, String mapId) {
+    /**
+     * D14 通道二:SessionRecipe 单次建会话(查重/缺依赖响亮拒,装配期失败就地提示)。
+     * ★v1.15/33 号:createSession 返回句柄。★v1.18/36 号:模式经自持 {@code phaseFactory}
+     * 直传,命令树两形态 = {@code /their recipe [mapId]}(phaseId 参数节点随注册表
+     * 查 id 口径一同退场;mapId 空 = 未钉图)。
+     */
+    private int recipeCommand(CommandContext<CommandSourceStack> ctx, String mapId) {
         Player player = (Player) ctx.getSource().getSender();
         try {
-            SessionHandle handle = api.createSession(SessionRecipe.of(modeId, mapId));
+            SessionHandle handle = api.createSession(SessionRecipe.of(phaseFactory, mapId));
             player.sendMessage(Component.text("会话已创建: " + handle.sessionId()
                     + "(随 dissolve 全灭;D14 通道二)", NamedTextColor.GREEN));
             return 1;

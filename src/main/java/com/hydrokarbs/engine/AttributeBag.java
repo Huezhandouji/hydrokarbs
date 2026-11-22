@@ -7,8 +7,8 @@ import java.util.Optional;
 
 /**
  * 声明词料容器:纯值容器,零 Bukkit 依赖(§2.7「状态唯一」)。持有者两处——地图声明
- * {@code MapDefinition#metadata()} 与模式声明 {@code MatchMode#meta()}(模式元数据
- * 约定键与中性缺省见 {@code MatchModeMetadata})。
+ * {@code MapDefinition#metadata()} 与模式声明 {@code MatchPhase#meta()}(模式元数据
+ * 约定键与中性缺省见 {@code MatchPhaseMetadata})。
  *
  * <p>声明级单写方、构造即冻结——{@link Builder} 是唯一写口,写只发生在声明装配期;
  * {@link #empty()} 返回共享空实例;构造后 {@code values} 经 {@link Map#copyOf}

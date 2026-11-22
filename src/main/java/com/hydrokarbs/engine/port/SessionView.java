@@ -7,7 +7,7 @@ import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SessionMember;
 
 /**
- * 实例侧只读会话视图(02-核心概念 §2.5.1;挂在 {@link MatchModeInstancePort#session()} 上)。
+ * 实例侧只读会话视图(02-核心概念 §2.5.1;挂在 {@link MatchPhaseInstancePort#session()} 上)。
  *
  * <p>模式接入会话能力的<b>软接入</b>口(§13.7):按类型读会话组件;
  * 硬依赖同样以类型表达(组件 {@code requires/requiresOptional} + 装配闸)。

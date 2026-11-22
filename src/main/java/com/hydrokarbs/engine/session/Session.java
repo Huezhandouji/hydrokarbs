@@ -13,7 +13,7 @@ import com.hydrokarbs.engine.component.SessionComponent;
 import com.hydrokarbs.engine.component.SessionComponentRegistry;
 import com.hydrokarbs.engine.event.SessionEvent;
 import com.hydrokarbs.engine.event.SessionEventBus;
-import com.hydrokarbs.engine.instance.MatchModeInstance;
+import com.hydrokarbs.engine.instance.MatchPhaseInstance;
 import com.hydrokarbs.engine.port.SessionEventPort;
 import com.hydrokarbs.engine.port.SessionView;
 import com.hydrokarbs.engine.port.WorldHandle;
@@ -50,7 +50,7 @@ public class Session {
     private final SessionEventPortImpl eventsPort = new SessionEventPortImpl();
 
     private volatile SessionState state = SessionState.RUNNING;
-    private volatile Optional<MatchModeInstance> current = Optional.empty();   // 写点:切换执行段唯一
+    private volatile Optional<MatchPhaseInstance> current = Optional.empty();   // 写点:切换执行段唯一
 
     /** 实例结束请求记录(诊断用;处置归切换执行段的自动驱动)。 */
     private final List<EndNotice> endNotices = new ArrayList<>();
@@ -123,7 +123,7 @@ public class Session {
     }
 
     /** 当前实例(0..1;无实例或切换中间态期间为 empty)。 */
-    public Optional<MatchModeInstance> currentInstance() {
+    public Optional<MatchPhaseInstance> currentInstance() {
         return current;
     }
 
@@ -199,7 +199,7 @@ public class Session {
 
     /** ② 驱动当前实例一拍(无实例为 no-op;实例内部自带关闭护栏)。 */
     public void tickCurrentInstance() {
-        current.ifPresent(MatchModeInstance::tick);
+        current.ifPresent(MatchPhaseInstance::tick);
     }
 
     /**
@@ -252,7 +252,7 @@ public class Session {
      * 下一 tick 驱动,§3.1)并记录请求。已处于 {@code ENDING}(同实例幂等护栏外的
      * 重复通知)仅追加记录;{@code DISSOLVING} 期间忽略并记日志(会话已在终结)。
      */
-    public void instanceEnded(MatchModeInstance instance, EndResult result) {
+    public void instanceEnded(MatchPhaseInstance instance, EndResult result) {
         Objects.requireNonNull(instance, "instance");
         Objects.requireNonNull(result, "result");
         if (state == SessionState.DISSOLVING) {
@@ -283,7 +283,7 @@ public class Session {
     }
 
     /** 结束请求记录:(实例, 结果)。 */
-    record EndNotice(MatchModeInstance instance, EndResult result) {
+    record EndNotice(MatchPhaseInstance instance, EndResult result) {
     }
 
     // ── 驱动钩子与切换交接物(会话服务是唯一注入/写点) ────────
@@ -319,7 +319,7 @@ public class Session {
     }
 
     /** 替换当前实例(B4/B5 的落点;切换执行段唯一写点)。 */
-    void setCurrentInstance(MatchModeInstance instance) {
+    void setCurrentInstance(MatchPhaseInstance instance) {
         this.current = Optional.ofNullable(instance);
     }
 

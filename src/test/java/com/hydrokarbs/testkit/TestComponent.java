@@ -5,9 +5,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-import com.hydrokarbs.engine.component.MatchModeComponent;
-import com.hydrokarbs.engine.event.MatchModeInstanceEvent;
-import com.hydrokarbs.engine.port.MatchModeInstanceServices;
+import com.hydrokarbs.engine.component.MatchPhaseComponent;
+import com.hydrokarbs.engine.event.MatchPhaseInstanceEvent;
+import com.hydrokarbs.engine.port.MatchPhaseInstanceServices;
 import com.hydrokarbs.engine.session.EndResult;
 import com.hydrokarbs.engine.session.Handoff;
 
@@ -19,7 +19,7 @@ import com.hydrokarbs.engine.session.Handoff;
  * 交接键,供交接链路断言。观察包装({@link #sibling}/{@link #publish}/
  * {@link #recordLater})把受保护的服务集口开放给测试 lambda。
  */
-public final class TestComponent extends MatchModeComponent {
+public final class TestComponent extends MatchPhaseComponent {
 
     /** onHandoff 写入的键名(namespace = 组件实例 id,键随主人)。 */
     public static final String TOKEN_NAME = "token";
@@ -29,9 +29,9 @@ public final class TestComponent extends MatchModeComponent {
     private final Consumer<TestComponent> onUpdate;
 
     /** 收到的全部实例事件(装配期钩子挂总线,随 close 清空)。 */
-    public final List<MatchModeInstanceEvent> received = new ArrayList<>();
+    public final List<MatchPhaseInstanceEvent> received = new ArrayList<>();
 
-    private TestComponent(String id, MatchModeInstanceServices svc, List<String> log,
+    private TestComponent(String id, MatchPhaseInstanceServices svc, List<String> log,
                           Consumer<TestComponent> onStart, Consumer<TestComponent> onUpdate) {
         super(id, svc);
         this.log = Objects.requireNonNull(log, "log");
@@ -58,21 +58,21 @@ public final class TestComponent extends MatchModeComponent {
     }
 
     /** 声明必需依赖(装配期依赖校验测试口径)。 */
-    public static Spec requiring(List<String> log, Class<? extends MatchModeComponent> required) {
+    public static Spec requiring(List<String> log, Class<? extends MatchPhaseComponent> required) {
         Spec spec = new Spec(log, null, null);
         spec.requires(required);
         return spec;
     }
 
     /** 声明可选依赖(装配期依赖校验测试口径)。 */
-    public static Spec optionallyUsing(List<String> log, Class<? extends MatchModeComponent> optional) {
+    public static Spec optionallyUsing(List<String> log, Class<? extends MatchPhaseComponent> optional) {
         Spec spec = new Spec(log, null, null);
         spec.requiresOptional(optional);
         return spec;
     }
 
     /** 假组件描述符。 */
-    public static final class Spec extends MatchModeComponent.Specification<TestComponent> {
+    public static final class Spec extends MatchPhaseComponent.Specification<TestComponent> {
 
         private final List<String> log;
         private final Consumer<TestComponent> onStart;
@@ -86,7 +86,7 @@ public final class TestComponent extends MatchModeComponent {
         }
 
         @Override
-        public TestComponent create(String id, MatchModeInstanceServices svc) {
+        public TestComponent create(String id, MatchPhaseInstanceServices svc) {
             return new TestComponent(id, svc, log, onStart, onUpdate);
         }
     }
@@ -115,7 +115,7 @@ public final class TestComponent extends MatchModeComponent {
     }
 
     @Override
-    public void onEvent(MatchModeInstanceEvent event) {
+    public void onEvent(MatchPhaseInstanceEvent event) {
         received.add(event);
         log.add(id() + ":onEvent:" + event.getClass().getSimpleName());
     }
@@ -134,12 +134,12 @@ public final class TestComponent extends MatchModeComponent {
     // ── 观察包装(把受保护的服务集口开放给测试) ───────────────────
 
     /** 按类型取同实例内的另一组件(getComponent 的公开包装)。 */
-    public <T extends MatchModeComponent> T sibling(Class<T> type) {
+    public <T extends MatchPhaseComponent> T sibling(Class<T> type) {
         return getComponent(type);
     }
 
     /** 经实例事件总线发布(测试驱动规则簿等事件消费者)。 */
-    public void publish(MatchModeInstanceEvent event) {
+    public void publish(MatchPhaseInstanceEvent event) {
         svc().self().events().publish(event);
     }
 

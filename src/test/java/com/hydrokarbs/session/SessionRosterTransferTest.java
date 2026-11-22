@@ -22,10 +22,11 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 import com.hydrokarbs.engine.instance.Participant;
+import com.hydrokarbs.engine.phase.MatchPhaseProvider;
 import com.hydrokarbs.engine.session.JoinResult;
 import com.hydrokarbs.engine.session.LeaveReason;
 import com.hydrokarbs.engine.session.Handoff;
-import com.hydrokarbs.engine.session.MatchModeSelection;
+import com.hydrokarbs.engine.session.MatchPhaseSelection;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SessionMember;
@@ -47,7 +48,9 @@ import com.hydrokarbs.engine.port.JoinDecision;
 class SessionRosterTransferTest {
 
     private static Session newSession() {
-        return new Session(new SessionSpec(new SessionId("s1"), "transfer-probe", List.of()),
+        // ★v1.18/36号(ADR-0024):模式位改工厂直传(纯数据测试,工厂只作占位,不驱动切换)。
+        return new Session(new SessionSpec(new SessionId("s1"),
+                SwitchHarness.provider(SwitchHarness.phase("transfer-probe", 0, 100)), List.of()),
                 SessionPolicy.defaults(SessionPolicy.Topology.ROTATION));
     }
 
@@ -172,16 +175,15 @@ class SessionRosterTransferTest {
                 "重连销账后不再点名");
     }
 
-    // ── ★16 全链路扩展(2.3):经真实 switchMode 的 B1~B5 验证名册零搬运 ────
+    // ── ★16 全链路扩展(2.3):经真实 switchPhase 的 B1~B5 验证名册零搬运 ────
 
     /** ★16:真实切换管线后名册同一、成员恒等(含断线宽限成员)、参赛者与名册一致;切换窗口拒重入。 */
     @Test
     void rosterInvariantThroughRealSwitchPipeline() throws Exception {
-        SwitchHarness harness = new SwitchHarness("fb",
-                SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("alpha", 0, 100),
-                SwitchHarness.mode("beta", 0, 100));
-        Session session = harness.createSession("transfer", "alpha");
+        MatchPhaseProvider alpha = SwitchHarness.provider(SwitchHarness.phase("alpha", 0, 100));
+        MatchPhaseProvider beta = SwitchHarness.provider(SwitchHarness.phase("beta", 0, 100));
+        SwitchHarness harness = new SwitchHarness(SwitchHarness.provider(SwitchHarness.phase("fb", 0, 100)));
+        Session session = harness.createSession("transfer", alpha);
         SessionRoster roster = session.roster();
 
         List<UUID> uuids = new ArrayList<>();
@@ -197,18 +199,18 @@ class SessionRosterTransferTest {
         for (int i = 0; i < 101; i++) {
             session.idleTimers();                  // 推进最短驻留时钟(真实宽限 60s 未到,断线成员保留)
         }
-        var future = harness.service.switchMode(session.id(),
-                new MatchModeSelection("beta", Optional.empty(), true), Handoff.empty());
+        var future = harness.service.switchPhase(session.id(),
+                new MatchPhaseSelection(beta, Optional.empty(), true), Handoff.empty());
         assertEquals(SessionState.SWITCHING, session.state(), "切换窗口已开");
-        var second = harness.service.switchMode(session.id(),
-                new MatchModeSelection("beta", Optional.empty(), true), Handoff.empty()).get();
+        var second = harness.service.switchPhase(session.id(),
+                new MatchPhaseSelection(beta, Optional.empty(), true), Handoff.empty()).get();
         assertEquals(SwitchResult.Reason.SWITCH_IN_PROGRESS,
                 assertInstanceOf(SwitchResult.Rejected.class, second).code(), "窗口内第二请求被拒");
 
         harness.ticker.tickAll();
         harness.ticker.tickAll();
         assertEquals("beta", assertInstanceOf(SwitchResult.Succeeded.class,
-                future.get(2, java.util.concurrent.TimeUnit.SECONDS)).toMode(), "切换成功到 beta");
+                future.get(2, java.util.concurrent.TimeUnit.SECONDS)).toPhase(), "切换成功到 beta");
 
         assertSame(roster, session.roster(), "★16 切换前后 roster 同一实例");
         assertEquals(before, roster.all(), "成员集合恒等(记录级,含 DISCONNECTED 宽限成员)");
@@ -228,7 +230,7 @@ class SessionRosterTransferTest {
      *  覆盖不缩水(REJECT 留名册不进实例、裁决通过者进实例均保留)。 */
     @Test
     void midJoinAdmissionGateAdmitsAndRejects() {
-        LinkedHashMap<String, com.hydrokarbs.engine.component.MatchModeComponent.Specification<?>> specs =
+        LinkedHashMap<String, com.hydrokarbs.engine.component.MatchPhaseComponent.Specification<?>> specs =
                 new LinkedHashMap<>();
         specs.put("gate", new com.hydrokarbs.testkit.AdmissionGateComponent.Spec(
                 player -> player.equals(UUID.fromString("00000000-0000-0000-0000-000000000002"))
@@ -236,10 +238,9 @@ class SessionRosterTransferTest {
                         : player.equals(UUID.fromString("00000000-0000-0000-0000-000000000003"))
                                 ? new JoinDecision(JoinDecision.Kind.REJECT, "对局进行中")
                                 : new JoinDecision(JoinDecision.Kind.ADMIT, null)));
-        SwitchHarness harness = new SwitchHarness("fb",
-                SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("gated", 0, 100, specs));
-        Session session = harness.createSession("admission", "gated");
+        MatchPhaseProvider gated = SwitchHarness.provider(SwitchHarness.phase("gated", 0, 100, specs));
+        SwitchHarness harness = new SwitchHarness(SwitchHarness.provider(SwitchHarness.phase("fb", 0, 100)));
+        Session session = harness.createSession("admission", gated);
 
         UUID admit = UUID.fromString("00000000-0000-0000-0000-000000000001");
         UUID secondAdmit = UUID.fromString("00000000-0000-0000-0000-000000000002");
@@ -262,17 +263,16 @@ class SessionRosterTransferTest {
     /** 触发点①(初始摆放):REJECT 的成员留在名册、不进新实例。 */
     @Test
     void initialPlacementGateFiltersParticipantsButKeepsRoster() throws Exception {
-        LinkedHashMap<String, com.hydrokarbs.engine.component.MatchModeComponent.Specification<?>> specs =
+        LinkedHashMap<String, com.hydrokarbs.engine.component.MatchPhaseComponent.Specification<?>> specs =
                 new LinkedHashMap<>();
         specs.put("gate", new com.hydrokarbs.testkit.AdmissionGateComponent.Spec(
                 player -> player.getLeastSignificantBits() % 2 == 0
                         ? new JoinDecision(JoinDecision.Kind.REJECT, "本局满员")
                         : new JoinDecision(JoinDecision.Kind.ADMIT, null)));
-        SwitchHarness harness = new SwitchHarness("fb",
-                SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("plain", 0, 100),
-                SwitchHarness.mode("gated", 0, 100, specs));
-        Session session = harness.createSession("place", "plain");
+        MatchPhaseProvider plain = SwitchHarness.provider(SwitchHarness.phase("plain", 0, 100));
+        MatchPhaseProvider gated = SwitchHarness.provider(SwitchHarness.phase("gated", 0, 100, specs));
+        SwitchHarness harness = new SwitchHarness(SwitchHarness.provider(SwitchHarness.phase("fb", 0, 100)));
+        Session session = harness.createSession("place", plain);
         UUID odd = UUID.fromString("00000000-0000-0000-0000-000000000011");   // 尾数奇:ADMIT
         UUID even = UUID.fromString("00000000-0000-0000-0000-000000000012");  // 尾数偶:REJECT
         harness.service.join(session.id(), odd);
@@ -280,8 +280,8 @@ class SessionRosterTransferTest {
         for (int i = 0; i < 101; i++) {
             session.idleTimers();
         }
-        harness.service.switchMode(session.id(),
-                new MatchModeSelection("gated", Optional.empty(), true), Handoff.empty());
+        harness.service.switchPhase(session.id(),
+                new MatchPhaseSelection(gated, Optional.empty(), true), Handoff.empty());
         harness.ticker.tickAll();
         harness.ticker.tickAll();
 

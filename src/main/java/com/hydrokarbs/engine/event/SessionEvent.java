@@ -12,7 +12,7 @@ import com.hydrokarbs.engine.session.SessionId;
  * 不进服务端总线)。{@code occurredAtMillis} 供「时间戳单调」类断言与日志,
  * 语义字段以各 record 的业务载荷为准。
  *
- * <p>与实例事件族({@link MatchModeInstanceEvent})分属会话层/实例层事实——
+ * <p>与实例事件族({@link MatchPhaseInstanceEvent})分属会话层/实例层事实——
  * 两族不互转、不共用类型,要跨层就同时订两条总线。
  * 枚举载荷({@link LeaveReason}/{@link DissolveReason})的取值集变更须过设计评审
  * (它们是事实上的对外词汇)。
@@ -22,13 +22,17 @@ public sealed interface SessionEvent {
     /** 事件时间戳(毫秒;发布时刻)。 */
     long occurredAtMillis();
 
-    /** 会话创建完成(首个实例装配之前;携带初始模式 id)。 */
-    record SessionCreated(SessionId session, String initialModeId, long occurredAtMillis)
+    /**
+     * 会话创建完成(首个实例装配之前)。★v1.18/36号/ADR-0024:初始模式分量随
+     * 注册载体退场——目标模式改由直传工厂表达,首切实例就位后经切换起讫事件可查
+     * (SessionEventView 本就不携带该分量,快照口径不变)。
+     */
+    record SessionCreated(SessionId session, long occurredAtMillis)
             implements SessionEvent {
 
         /** 便捷工厂(时间戳取系统时钟)。 */
-        public static SessionCreated of(SessionId session, String initialModeId) {
-            return new SessionCreated(session, initialModeId, System.currentTimeMillis());
+        public static SessionCreated of(SessionId session) {
+            return new SessionCreated(session, System.currentTimeMillis());
         }
     }
 
@@ -64,22 +68,22 @@ public sealed interface SessionEvent {
     }
 
     /** 模式切换开始(携带 from/to 模式 id,值由发布方传入)。 */
-    record ModeSwitchStarted(SessionId session, String fromMode, String toMode, long occurredAtMillis)
+    record PhaseSwitchStarted(SessionId session, String fromPhase, String toPhase, long occurredAtMillis)
             implements SessionEvent {
 
         /** 便捷工厂(时间戳取系统时钟)。 */
-        public static ModeSwitchStarted of(SessionId session, String fromMode, String toMode) {
-            return new ModeSwitchStarted(session, fromMode, toMode, System.currentTimeMillis());
+        public static PhaseSwitchStarted of(SessionId session, String fromPhase, String toPhase) {
+            return new PhaseSwitchStarted(session, fromPhase, toPhase, System.currentTimeMillis());
         }
     }
 
     /** 模式切换完成(携带 from/to 模式 id,值由发布方传入;§3.2-B5)。 */
-    record ModeSwitchCompleted(SessionId session, String fromMode, String toMode, long occurredAtMillis)
+    record PhaseSwitchCompleted(SessionId session, String fromPhase, String toPhase, long occurredAtMillis)
             implements SessionEvent {
 
         /** 便捷工厂(时间戳取系统时钟)。 */
-        public static ModeSwitchCompleted of(SessionId session, String fromMode, String toMode) {
-            return new ModeSwitchCompleted(session, fromMode, toMode, System.currentTimeMillis());
+        public static PhaseSwitchCompleted of(SessionId session, String fromPhase, String toPhase) {
+            return new PhaseSwitchCompleted(session, fromPhase, toPhase, System.currentTimeMillis());
         }
     }
 

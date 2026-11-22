@@ -4,9 +4,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
-import com.hydrokarbs.engine.component.MatchModeComponent;
-import com.hydrokarbs.engine.instance.MatchModeInstanceView;
-import com.hydrokarbs.engine.port.MatchModeInstanceServices;
+import com.hydrokarbs.engine.component.MatchPhaseComponent;
+import com.hydrokarbs.engine.instance.MatchPhaseInstanceView;
+import com.hydrokarbs.engine.port.MatchPhaseInstanceServices;
 import com.hydrokarbs.engine.session.EndResult;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.port.SessionView;
@@ -22,7 +22,7 @@ import com.hydrokarbs.map.MapDefinition;
  * <p>★ 不自建防抖/冷却:风暴防护归会话层最短驻留(§3.5),
  * 重复 end 由容器的结束请求幂等护栏挡掉。
  */
-public final class EndGateComponent extends MatchModeComponent {
+public final class EndGateComponent extends MatchPhaseComponent {
 
     /** 交接键:把结局写进自己命名空间,供下一实例展示(键随主人,§3.3)。 */
     public static final Handoff.Key<MatchOutcome> HANDOFF_OUTCOME =
@@ -34,7 +34,7 @@ public final class EndGateComponent extends MatchModeComponent {
     private MatchOutcome lastOutcome;   // 状态唯一:命中后保存,供统计/展示读取
 
     /** 装配描述符:priority 在 EndCondition 上,这里只收列表。 */
-    public static final class Spec extends MatchModeComponent.Specification<EndGateComponent> {
+    public static final class Spec extends MatchPhaseComponent.Specification<EndGateComponent> {
 
         private final List<EndCondition> conditions;
 
@@ -47,12 +47,12 @@ public final class EndGateComponent extends MatchModeComponent {
         }
 
         @Override
-        public EndGateComponent create(String id, MatchModeInstanceServices svc) {
+        public EndGateComponent create(String id, MatchPhaseInstanceServices svc) {
             return new EndGateComponent(id, svc, conditions);
         }
     }
 
-    EndGateComponent(String id, MatchModeInstanceServices svc, List<EndCondition> conditions) {
+    EndGateComponent(String id, MatchPhaseInstanceServices svc, List<EndCondition> conditions) {
         super(id, svc);
         this.conditions = conditions;
     }
@@ -88,15 +88,15 @@ public final class EndGateComponent extends MatchModeComponent {
     }
 
     /** 实例只读视图(嵌套适配器,委托服务集读口)。 */
-    private MatchModeInstanceView view() {
+    private MatchPhaseInstanceView view() {
         return view;
     }
 
     /** 服务集背后的只读视图(判定器求值的实参来源)。 */
-    private final class InstanceView implements MatchModeInstanceView {
+    private final class InstanceView implements MatchPhaseInstanceView {
 
         @Override
-        public <T extends MatchModeComponent> T component(Class<T> type) {
+        public <T extends MatchPhaseComponent> T component(Class<T> type) {
             return svc().components().get(type);
         }
 

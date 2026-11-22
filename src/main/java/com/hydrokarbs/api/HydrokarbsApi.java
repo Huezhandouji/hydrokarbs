@@ -6,9 +6,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 import com.hydrokarbs.api.view.MapInfo;
-import com.hydrokarbs.api.view.MatchModeInfo;
 import com.hydrokarbs.engine.component.SessionComponent;
-import com.hydrokarbs.engine.mode.MatchModeProvider;
 import com.hydrokarbs.map.MapDefinition;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
@@ -16,23 +14,27 @@ import org.jetbrains.annotations.NotNull;
 /**
  * 本框架的对外公共面,经 Bukkit ServicesManager 暴露(07-公共API §7.1/§7.2)。
  *
- * <p><b>v1 冻结面(§7.2;现 15 方法)</b>:方法集冻结、<b>只增不改</b>
+ * <p><b>v1 冻结面(§7.2;现 11 方法)</b>:方法集冻结、<b>只增不改</b>
  * (★19/★44 反射守卫,删/改签名即测试红);引擎契约类型({@code SwitchResult}/
- * {@code MatchModeSelection}/{@code Handoff})直接 import 自 {@code engine.session},
+ * {@code MatchPhaseSelection}/{@code Handoff})直接 import 自 {@code engine.session},
  * 不复制(§16.2)。API 版本协商面已退场(★v1.14,32 号)。★v1.15/33 号合法重录
- * (ADR-0021):{@code switchMode(sessionId,…)}/{@code joinSession}/
+ * (ADR-0021):{@code switchPhase(sessionId,…)}/{@code joinSession}/
  * {@code leaveSession} 三法迁 {@link SessionHandle},查询/建会话四法改产句柄——
  * 「id 不存在」自 future 内 {@code Rejected} 前移为解析点 {@code Optional.empty()}
  * (同步早失败,33 号明写);控制面以句柄承载,本接口只留解析口。★v1.16/34 号
  * 增量:{@code leaveSession(UUID)} 以玩家域单口(boolean 收口)回归本接口——
- * 免解析的「按玩家移出现属会话」便利口;会话域控制仍归句柄不变。
+ * 免解析的「按玩家移出现属会话」便利口;会话域控制仍归句柄不变。★v1.18/36 号
+ * 合法重录(ADR-0024):模式注册/摘除/模式目录四法随模式注册机制整体退场——
+ * 模式工厂由建会话/切换方直传({@link SessionRecipe} 首分量即工厂),冻结面
+ * 15 法 → 11 法。
  *
  * <p><b>A9 三限制(§0.2-A9/§7.2)</b>:①聚合根 {@code build()} 后不可变;②第三方
- * 不能给已注册模式追加组件或改组件表;③要「变体」就注册一个新 id。
+ * 不能给已 build 的模式聚合追加组件或改组件表;③要「变体」就另持一个新 id 的
+ * 工厂、另产新聚合。
  *
- * <p><b>线程契约</b>(§10.5/§14.1/§11.1):查询/建会话/注册/目录方法主线程调用
+ * <p><b>线程契约</b>(§10.5/§14.1/§11.1):查询/建会话/目录方法主线程调用
  * (同步返回,结构非线程安全);句柄方法线程契约逐方法见 {@link SessionHandle}
- * ({@code switchMode} 任意线程发起、Impl 回主线程、future 在主线程完成);订阅
+ * ({@code switchPhase} 任意线程发起、Impl 回主线程、future 在主线程完成);订阅
  * 回调发生在事件发布线程(会话事件发布在主线程)。
  */
 public interface HydrokarbsApi {
@@ -54,9 +56,10 @@ public interface HydrokarbsApi {
      * 创建会话(★v1.1-D14 通道二:会话配方,单次贡献会话组件)——公共 API 建会话的
      * 唯一形态(★v1.4)。合并序 = 已收录 provider 贡献(注册序)→
      * {@code recipe.extraComponents}(装配点唯一;模式无权贡献,无运行期增删)。
-     * <p>装配期响亮失败(§7.3):{@code initialModeId} 未注册 / 组件 id 查重冲突 /
-     * 缺必需依赖 → 抛,会话不创建、不留半装配态(抛时句柄不存在,响亮失败语义
-     * 不变);成功返回新会话句柄(★v1.15/33 号,原快照返回改句柄)。主线程调用。
+     * <p>装配期响亮失败(§7.3):{@code recipe.initialPhase} 工厂产出坏模板(build 抛 /
+     * 缺必需依赖)/ 组件 id 查重冲突 → 抛(★v1.18/36 号:原「未注册 id」闸随注册表
+     * 消亡,工厂坏模板即拒载信号),会话不创建、不留半装配态(抛时句柄不存在,响亮
+     * 失败语义不变);成功返回新会话句柄(★v1.15/33 号,原快照返回改句柄)。主线程调用。
      */
     SessionHandle createSession(@NotNull SessionRecipe recipe);
 
@@ -97,27 +100,6 @@ public interface HydrokarbsApi {
      */
     void unregisterMap(@NotNull org.bukkit.plugin.Plugin provider, @NotNull String mapId);
 
-    // ── 模式显式注册(★v1.6;24 号修正案:ServicesManager 提供方通道退场) ──
-
-    /**
-     * 注册模式工厂(★v1.6):<b>注册工厂,不是注册成品</b>(§13.4)——聚合根由框架
-     * {@code build()} 产出(★v1.17/35 号:无参 build,模式参数由提供方自读自管),
-     * 工厂不持成品状态。注册闸(build →
-     * verifyDependencies → id 查重)<b>全响亮</b>(坏声明/重复 id 原样抛;注册失败 =
-     * 拒载信号);成功返回快照并进 {@link #modes()} 目录。{@code provider} 归属簿记:
-     * {@link #unregisterMode} 只能摘自己注册的 id。主线程调用。
-     */
-    MatchModeInfo registerMode(@NotNull Plugin provider, @NotNull MatchModeProvider factory);
-
-    /**
-     * 摘除本提供方注册的模式(★v1.6;归属簿记在框架侧)。id 属其他提供方(含出厂
-     * 模式)→ {@code IllegalStateException} 响亮拒;id 不存在 → 幂等 no-op。摘除后走
-     * <b>摘除回退编排</b>(§13.4/§3.2):当前模式 ∈ 被摘集的存活会话——
-     * {@code session.fallback-mode} 已配置且已注册 → force 切换回退(豁免 min-dwell,
-     * §3.5);否则 {@code FALLBACK_DISSOLVE} 解散;回退被拒 WARN 放弃不自旋(§14.17)。主线程调用。
-     */
-    void unregisterMode(@NotNull Plugin provider, @NotNull String modeId);
-
     // ── 会话组件显式注册(★v1.6;D14 通道一的显式面) ─────────────────────
 
     /**
@@ -137,14 +119,8 @@ public interface HydrokarbsApi {
      */
     void unregisterSessionComponents(@NotNull Plugin provider);
 
-    // ── 目录(顺序 = 注册序,不排序不过滤、无特判——14.21;框架不设出厂模式,21-D3) ──
-
-    /** 全部已注册模式快照(注册序,含第三方模式;空表合法(0 个模式属正常))。主线程调用。 */
-    List<MatchModeInfo> modes();
+    // ── 地图目录(顺序 = 注册序,不排序不过滤、无特判——14.21) ──────────────
 
     /** 全部已注册地图快照(注册序;空表合法)。主线程调用。 */
     List<MapInfo> maps();
-
-    /** 按模式 id 取快照;缺失 → empty(不抛)。主线程调用。 */
-    Optional<MatchModeInfo> mode(String modeId);
 }

@@ -6,5 +6,5 @@ package com.hydrokarbs.engine.session;
  * <p>由结束判定组件的判定器或外部调用方产出,经 {@link EndResult} 携带交给引擎。
  * 纯数据,无行为。
  */
-public record TransitionIntent(MatchModeSelection target, Handoff payload) {
+public record TransitionIntent(MatchPhaseSelection target, Handoff payload) {
 }

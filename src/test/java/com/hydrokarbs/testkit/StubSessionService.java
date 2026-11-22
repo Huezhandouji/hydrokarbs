@@ -11,7 +11,7 @@ import com.hydrokarbs.engine.session.DissolveReason;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.JoinResult;
 import com.hydrokarbs.engine.session.LeaveReason;
-import com.hydrokarbs.engine.session.MatchModeSelection;
+import com.hydrokarbs.engine.session.MatchPhaseSelection;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SessionService;
@@ -51,7 +51,7 @@ public class StubSessionService implements SessionService {
     }
 
     @Override
-    public CompletableFuture<SwitchResult> switchMode(SessionId id, MatchModeSelection target, Handoff payload) {
+    public CompletableFuture<SwitchResult> switchPhase(SessionId id, MatchPhaseSelection target, Handoff payload) {
         throw new UnsupportedOperationException("测试桩不消费");
     }
 

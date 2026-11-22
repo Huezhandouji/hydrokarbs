@@ -16,11 +16,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.hydrokarbs.engine.AttributeBag;
-import com.hydrokarbs.engine.component.MatchModeComponent;
-import com.hydrokarbs.engine.mode.MatchMode;
-import com.hydrokarbs.engine.mode.MatchModeMetadata;
+import com.hydrokarbs.engine.component.MatchPhaseComponent;
+import com.hydrokarbs.engine.phase.MatchPhase;
+import com.hydrokarbs.engine.phase.MatchPhaseMetadata;
 import com.hydrokarbs.engine.port.EngineServices;
-import com.hydrokarbs.engine.port.MatchModeInstanceServices;
+import com.hydrokarbs.engine.port.MatchPhaseInstanceServices;
 import com.hydrokarbs.engine.port.PlatformPort;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.Session;
@@ -57,11 +57,11 @@ class CleanupResilienceTest {
     }
 
     /** 假组件:stop 可注入异常。 */
-    static final class ProbeComponent extends MatchModeComponent {
+    static final class ProbeComponent extends MatchPhaseComponent {
         final List<String> log;
         final Runnable onStop;
 
-        ProbeComponent(String id, MatchModeInstanceServices svc, List<String> log, Runnable onStop) {
+        ProbeComponent(String id, MatchPhaseInstanceServices svc, List<String> log, Runnable onStop) {
             super(id, svc);
             this.log = log;
             this.onStop = onStop;
@@ -76,7 +76,7 @@ class CleanupResilienceTest {
         }
     }
 
-    static final class ProbeSpec extends MatchModeComponent.Specification<ProbeComponent> {
+    static final class ProbeSpec extends MatchPhaseComponent.Specification<ProbeComponent> {
         private final List<String> log;
         private final Runnable onStop;
 
@@ -87,7 +87,7 @@ class CleanupResilienceTest {
         }
 
         @Override
-        public ProbeComponent create(String id, MatchModeInstanceServices svc) {
+        public ProbeComponent create(String id, MatchPhaseInstanceServices svc) {
             return new ProbeComponent(id, svc, log, onStop);
         }
     }
@@ -112,7 +112,7 @@ class CleanupResilienceTest {
     }
 
     private final CapturingHandler handler = new CapturingHandler();
-    private final Logger containerLogger = Logger.getLogger(MatchModeInstance.class.getName());
+    private final Logger containerLogger = Logger.getLogger(MatchPhaseInstance.class.getName());
 
     @BeforeEach
     void attachHandler() {
@@ -128,20 +128,22 @@ class CleanupResilienceTest {
     void middleComponentStopFailureDoesNotBreakCleanup() {
         List<String> log = new ArrayList<>();
         RuntimeException stopFailure = new RuntimeException("stop-boom");
-        MatchMode.Builder builder = new MatchMode.Builder("m1")
-                .metadata(MatchModeMetadata.addTo(new AttributeBag.Builder(), false, 0, 100).build());
+        MatchPhase.Builder builder = new MatchPhase.Builder("m1")
+                .metadata(MatchPhaseMetadata.addTo(new AttributeBag.Builder(), false, 0, 100).build());
         builder.addComponent("c1", new ProbeSpec(log, null));
         builder.addComponent("c2", new ProbeSpec(log, () -> {
             throw stopFailure;
         }));
         builder.addComponent("c3", new ProbeSpec(log, null));
-        MatchMode mode = builder.build();
+        MatchPhase phase = builder.build();
 
         Session session = new Session(
-                new SessionSpec(new SessionId("s1"), "cleanup-probe", List.of()),
+                // ★v1.18/36号:模式位改工厂直传(纯数据桩,占位工厂)
+                new SessionSpec(new SessionId("s1"),
+                        () -> new MatchPhase.Builder("cleanup-probe").build(), List.of()),
                 SessionPolicy.defaults(SessionPolicy.Topology.ROTATION));
         session.roster().join(UUID.randomUUID(), 1L);
-        MatchModeInstance instance = mode.createInstance(session,
+        MatchPhaseInstance instance = phase.createInstance(session,
                 new MapDefinition(java.nio.file.Path.of("map1"), AttributeBag.empty()),
                 null, Handoff.empty(), new EngineServices(new NullPlatform()));
 

@@ -5,9 +5,9 @@ import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import com.hydrokarbs.engine.component.MatchModeComponent;
-import com.hydrokarbs.engine.event.MatchModeInstanceEvent;
-import com.hydrokarbs.engine.port.MatchModeInstanceServices;
+import com.hydrokarbs.engine.component.MatchPhaseComponent;
+import com.hydrokarbs.engine.event.MatchPhaseInstanceEvent;
+import com.hydrokarbs.engine.port.MatchPhaseInstanceServices;
 import com.hydrokarbs.engine.port.SessionView;
 import com.hydrokarbs.map.MapDefinition;
 
@@ -18,14 +18,14 @@ import com.hydrokarbs.map.MapDefinition;
  * <p>求值链:trigger(事件)→ when(上下文)→ then(上下文)。逐条 try/catch
  * 隔离——把总线隔离下探一层:一个坏规则不会毁掉整局(WARN 后继续下一条)。
  */
-public final class RuleBookComponent extends MatchModeComponent {
+public final class RuleBookComponent extends MatchPhaseComponent {
 
     private static final Logger LOG = Logger.getLogger(RuleBookComponent.class.getName());
 
     private final List<Rule> rules;
 
     /** 装配描述符:声明序 = 求值序。 */
-    public static final class Spec extends MatchModeComponent.Specification<RuleBookComponent> {
+    public static final class Spec extends MatchPhaseComponent.Specification<RuleBookComponent> {
 
         private final List<Rule> rules;
 
@@ -38,19 +38,19 @@ public final class RuleBookComponent extends MatchModeComponent {
         }
 
         @Override
-        public RuleBookComponent create(String id, MatchModeInstanceServices svc) {
+        public RuleBookComponent create(String id, MatchPhaseInstanceServices svc) {
             return new RuleBookComponent(id, svc, rules);
         }
     }
 
-    RuleBookComponent(String id, MatchModeInstanceServices svc, List<Rule> rules) {
+    RuleBookComponent(String id, MatchPhaseInstanceServices svc, List<Rule> rules) {
         super(id, svc);
         this.rules = rules;
     }
 
     /** 事件到达(中央总线钩子):按声明序求值,逐条隔离。 */
     @Override
-    public void onEvent(MatchModeInstanceEvent event) {
+    public void onEvent(MatchPhaseInstanceEvent event) {
         Objects.requireNonNull(event, "event");
         RuleContext ctx = null;     // 惰性构造:trigger 不匹配的规则不付上下文构造成本
         for (Rule rule : rules) {
@@ -74,19 +74,19 @@ public final class RuleBookComponent extends MatchModeComponent {
     /** 服务集背后的只读视图 + 当前事件(规则求值上下文)。 */
     private final class EventContext implements RuleContext {
 
-        private final MatchModeInstanceEvent event;
+        private final MatchPhaseInstanceEvent event;
 
-        EventContext(MatchModeInstanceEvent event) {
+        EventContext(MatchPhaseInstanceEvent event) {
             this.event = event;
         }
 
         @Override
-        public MatchModeInstanceEvent event() {
+        public MatchPhaseInstanceEvent event() {
             return event;
         }
 
         @Override
-        public <T extends MatchModeComponent> T component(Class<T> type) {
+        public <T extends MatchPhaseComponent> T component(Class<T> type) {
             return svc().components().get(type);
         }
 

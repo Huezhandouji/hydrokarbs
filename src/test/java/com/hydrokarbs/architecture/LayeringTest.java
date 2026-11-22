@@ -12,9 +12,9 @@ import com.tngtech.archunit.lang.ArchRule;
 /**
  * 分层冻结(§16.2 代码块;★1/★2/★3/★23)。与 §16.2 字面写法的三处技术修正
  * (命题不变、断言不放宽):①包锚定到 L3/L4 顶层包——ArchUnit 的 {@code ..} 会把
- * 引擎自身 {@code engine.mode}/{@code engine.component} 子包卷进禁止集造成假阳性;
+ * 引擎自身 {@code engine.phase}/{@code engine.component} 子包卷进禁止集造成假阳性;
  * ②模式互斥用切片表达(逐类写法命中同包自依赖);③空集条款 {@code allowEmptyShould(true)}
- * (mode 切片与 api 包)——空集上无可违反依赖,首个模式包/api 类出现后即有牙齿。
+ * (phase 切片与 api 包)——空集上无可违反依赖,首个模式包/api 类出现后即有牙齿。
  * SHDF 扩展条款(★3/★23)规则先建、框架基线空转:宿主坐标以 {@code com.shdf.roleplugin..}
  * 占位,接入时由宿主工程注入实际坐标。
  */
@@ -29,15 +29,15 @@ class LayeringTest {
 
     /** ★1:引擎不认识任何模式(锚定修正后的禁入集 = L3/L4 顶层包)。 */
     @ArchTest
-    static final ArchRule engineMustNotKnowModes =
+    static final ArchRule engineMustNotKnowPhases =
             noClasses().that().resideInAPackage("com.hydrokarbs.engine..")
                     .should().dependOnClassesThat()
-                    .resideInAnyPackage("com.hydrokarbs.mode..", "com.hydrokarbs.component..");
+                    .resideInAnyPackage("com.hydrokarbs.phase..", "com.hydrokarbs.component..");
 
     /** ★2:模式互不依赖(切片表达;框架基线无模式包,空切片显式合法)。 */
     @ArchTest
-    static final ArchRule modesMustNotKnowEachOther =
-            slices().matching("com.hydrokarbs.mode.(*)..")
+    static final ArchRule phasesMustNotKnowEachOther =
+            slices().matching("com.hydrokarbs.phase.(*)..")
                     .should().notDependOnEachOther()
                     .allowEmptyShould(true);
 
@@ -70,7 +70,7 @@ class LayeringTest {
      * 声明注解——用户裁决:api 面参数全量 {@code @NotNull} 防外部传 null;CLASS 保留、
      * 零运行期行为,经 kotlin-stdlib/adventure 传递既在编译类路径,非新增依赖面;
      * 只放行 annotations 子包,不得波及 org.jetbrains 其余家族)。api 仍不得依赖
-     * mode/component/bridge/service/任何 Impl。
+     * phase/component/bridge/service/任何 Impl。
      */
     @ArchTest
     static final ArchRule apiDependsOnlyOnEngine =
@@ -88,10 +88,10 @@ class LayeringTest {
 
     /** ★40-a:服务层(engine.service 与顶层 service)不得依赖模式/组件/宿主桥接。 */
     @ArchTest
-    static final ArchRule servicesMustNotKnowModesComponentsOrBridge =
+    static final ArchRule servicesMustNotKnowPhasesComponentsOrBridge =
             noClasses().that().resideInAPackage("..service..")
                     .should().dependOnClassesThat()
-                    .resideInAnyPackage("com.hydrokarbs.mode..", "com.hydrokarbs.component..",
+                    .resideInAnyPackage("com.hydrokarbs.phase..", "com.hydrokarbs.component..",
                             "..bridge.role..");
 
     /**
@@ -110,16 +110,16 @@ class LayeringTest {
 
     /** ★40-b:组件与模式不得 import 服务层(engine.service 与顶层 service)。 */
     @ArchTest
-    static final ArchRule modesAndComponentsMustNotImportServices =
-            noClasses().that().resideInAnyPackage("com.hydrokarbs.component..", "com.hydrokarbs.mode..")
+    static final ArchRule phasesAndComponentsMustNotImportServices =
+            noClasses().that().resideInAnyPackage("com.hydrokarbs.component..", "com.hydrokarbs.phase..")
                     .should().dependOnClassesThat()
                     .resideInAnyPackage("com.hydrokarbs.engine.service..", "com.hydrokarbs.service..");
 
     // ── ★v4 补充条款(2.6 落地;依据 16 §16.2 v4 修订注与 1.4 的 v4 增补注)──
-    //   判定补充而非放宽:既有规则(engine 不认识 component/mode、服务双向互不可见)
+    //   判定补充而非放宽:既有规则(engine 不认识 component/phase、服务双向互不可见)
     //   一字未动;本组只把 v4 新增的会话级组件包 component/session/** 归入 L3、
     //   并显式冻结其消费方白名单(模式可 import 它 = 软接入;引擎/桥接/服务/监听器
-    //   一律不可)。MatchModeInstancePort#session() 引用的 SessionView 住 engine.port,
+    //   一律不可)。MatchPhaseInstancePort#session() 引用的 SessionView 住 engine.port,
     //   属引擎内部依赖,不触任何既有禁令——「允许」由本注释与 16 §16.2 修订注共同落档。
 
     /**
@@ -128,9 +128,9 @@ class LayeringTest {
      * 依赖;引擎(含会话组件注册表)、桥接、服务、监听器、命令层一律不得认识它。
      */
     @ArchTest
-    static final ArchRule sessionComponentsAreL3ConsumableOnlyByModesAndAssembly =
+    static final ArchRule sessionComponentsAreL3ConsumableOnlyByPhasesAndAssembly =
             classes().that().resideInAPackage("com.hydrokarbs.component.session..")
                     .should().onlyHaveDependentClassesThat()
-                    .resideInAnyPackage("com.hydrokarbs.component.session..", "com.hydrokarbs.mode..",
+                    .resideInAnyPackage("com.hydrokarbs.component.session..", "com.hydrokarbs.phase..",
                             "com.hydrokarbs");
 }

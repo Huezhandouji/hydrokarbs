@@ -39,7 +39,7 @@ dependencies {
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
     testImplementation("com.tngtech.archunit:archunit-junit5:1.3.0")  // 冻结分层/聚合纯度(1.4 用)
-    // 1.2:测试运行期需要 Adventure 实现(MatchMode#build 兜底调 Component.text);
+    // 1.2:测试运行期需要 Adventure 实现(MatchPhase#build 兜底调 Component.text);
     // 版本 = 4.26.1,对齐 gradle 缓存中 paper-api 1.21.11 POM 的 adventure-bom。
     // 纯 Java 库(无 Bukkit 依赖),不违反离线测试纪律;不把 paper-api 降为 testImplementation。
     testImplementation("net.kyori:adventure-api:4.26.1")

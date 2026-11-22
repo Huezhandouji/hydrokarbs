@@ -23,14 +23,14 @@ import com.hydrokarbs.component.phase.PhaseComponent;
 import com.hydrokarbs.component.phase.PhaseSpec;
 import com.hydrokarbs.component.rule.Rule;
 import com.hydrokarbs.component.rule.RuleBookComponent;
-import com.hydrokarbs.engine.component.MatchModeComponent;
-import com.hydrokarbs.engine.event.MatchModeInstanceEvent;
+import com.hydrokarbs.engine.component.MatchPhaseComponent;
+import com.hydrokarbs.engine.event.MatchPhaseInstanceEvent;
 import com.hydrokarbs.engine.instance.LifecycleDriver;
-import com.hydrokarbs.engine.instance.MatchModeInstance;
-import com.hydrokarbs.engine.instance.MatchModeInstanceView;
-import com.hydrokarbs.engine.mode.MatchMode;
+import com.hydrokarbs.engine.instance.MatchPhaseInstance;
+import com.hydrokarbs.engine.instance.MatchPhaseInstanceView;
+import com.hydrokarbs.engine.phase.MatchPhase;
 import com.hydrokarbs.engine.session.Handoff;
-import com.hydrokarbs.engine.session.MatchModeSelection;
+import com.hydrokarbs.engine.session.MatchPhaseSelection;
 import com.hydrokarbs.engine.session.SessionMember;
 import com.hydrokarbs.engine.session.TransitionIntent;
 import com.hydrokarbs.testkit.OfflineAssembly;
@@ -58,7 +58,7 @@ class OfflineFullLifecycleTest {
         }
 
         @Override
-        public Optional<GateVerdict> evaluate(MatchModeInstanceView ctx) {
+        public Optional<GateVerdict> evaluate(MatchPhaseInstanceView ctx) {
             PhaseComponent phases = ctx.component(PhaseComponent.class);
             if (phases == null || !"P2".equals(phases.currentId()) || !phases.currentExpired()) {
                 return Optional.empty();
@@ -66,7 +66,9 @@ class OfflineFullLifecycleTest {
             return Optional.of(new GateVerdict(
                     new MatchOutcome(MatchOutcome.Kind.WIN, "winner-1", "p2-finished"),
                     Optional.of(new TransitionIntent(
-                            MatchModeSelection.of("test_next"), Handoff.empty()))));
+                            // ★v1.18/36号(ADR-0024):去向选区改工厂直传(占位工厂)。
+                            MatchPhaseSelection.of(() -> new MatchPhase.Builder("test_next").build()),
+                            Handoff.empty()))));
         }
     }
 
@@ -79,13 +81,13 @@ class OfflineFullLifecycleTest {
         };
     }
 
-    private record Assembly(MatchModeInstance instance, OfflineAssembly.RecordingSession session,
+    private record Assembly(MatchPhaseInstance instance, OfflineAssembly.RecordingSession session,
                             OfflineAssembly.FakePlatform platform, List<String> log) {
     }
 
     private static Assembly assemble() {
         List<String> log = new ArrayList<>();
-        LinkedHashMap<String, MatchModeComponent.Specification<?>> specs = new LinkedHashMap<>();
+        LinkedHashMap<String, MatchPhaseComponent.Specification<?>> specs = new LinkedHashMap<>();
         specs.put("phases", new PhaseComponent.Spec(List.of(
                 new PhaseSpec("P1", PhaseSpec.Kind.TIMED, null, 2),
                 new PhaseSpec("P2", PhaseSpec.Kind.TIMED, null, 3))));
@@ -99,18 +101,18 @@ class OfflineFullLifecycleTest {
                 c -> c.recordLater(5, () -> { }),     // start 时登记一个延迟任务(资源回收的哨兵)
                 observer(log)));
 
-        MatchMode mode = OfflineAssembly.mode("test_mode", specs);
+        MatchPhase phase = OfflineAssembly.phase("test_mode", specs);
         OfflineAssembly.RecordingSession session =
                 new OfflineAssembly.RecordingSession("s1",
                         new SessionMember(UUID.randomUUID(), SessionMember.ConnectionStatus.ONLINE, 1L));
         OfflineAssembly.FakePlatform platform = new OfflineAssembly.FakePlatform();
-        return new Assembly(OfflineAssembly.instance(mode, session, platform), session, platform, log);
+        return new Assembly(OfflineAssembly.instance(phase, session, platform), session, platform, log);
     }
 
     @Test
     void fullLifecycleDispatchesInOrderAndEndsOnce() {
         Assembly a = assemble();
-        MatchModeInstance instance = a.instance();
+        MatchPhaseInstance instance = a.instance();
         TestComponent test = instance.component(TestComponent.class);
 
         // ── awake → start:钩子序(测试件视角)与启动事件 ──────────────
@@ -122,9 +124,9 @@ class OfflineFullLifecycleTest {
                 "rules:mark:P1",
                 "test:onEvent:PhaseChanged",
                 "test:start",
-                "test:onEvent:MatchModeInstanceStarted"), a.log(),
+                "test:onEvent:MatchPhaseInstanceStarted"), a.log(),
                 "start 段钩子序 = 声明序(阶段件的转场事件先于测试件的 start)");
-        assertTrue(test.received.stream().anyMatch(e -> e instanceof MatchModeInstanceEvent.MatchModeInstanceStarted),
+        assertTrue(test.received.stream().anyMatch(e -> e instanceof MatchPhaseInstanceEvent.MatchPhaseInstanceStarted),
                 "实例启动事件已发布且订阅者收到");
         assertTrue(test.received.stream().anyMatch(e -> e instanceof PhaseChanged),
                 "首阶段进入的转场事件已发布且订阅者收到");

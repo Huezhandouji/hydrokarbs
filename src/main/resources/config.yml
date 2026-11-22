@@ -2,18 +2,16 @@
 # Hydrokarbs MiniGame Framework 全局配置
 # 首次启动释放本默认资源;已存在的用户配置永不覆盖。
 # ═══════════════════════════════════════════════════════════════
-config-version: 4
+config-version: 5
 
 engine:
   tick-period: 1             # 引擎节拍周期(tick);1 = 每 tick;引擎配置块不出现内容参数
 
 session:                     # 内核节律参数——会话由宿主经 SessionService.create(SessionSpec)
                              #   创建,框架启动时不建任何会话
-  fallback-mode: "limbo"     # 切换回退模式 id:默认 = 框架出厂空模式 limbo(占位等待,零组件,
-                             #   经框架 SPI 注册,任何有地图的部署下必可切);可改填你自己已注册的
-                             #   模式 id——该模式不应依赖「无意图结束」自持(回退环受下方
-                             #   min-dwell-ticks 节流,每窗口至多一轮);空串或未注册 = 无效回退,
-                             #   回退时 SEVERE 并强制解散会话
+  fallback-enabled: true     # 切换回退位开关(★v1.18/36 号):true = 出厂 limbo 回退占位(零组件、
+                             #   装配直引,任何有地图的部署下必可切);false = 无回退,结束即散。
+                             #   老配置残留的 fallback-mode 键不再读取(不炸),可自行清理
   min-dwell-ticks: 100       # 最短驻留(防切换风暴)
   disconnect-grace-seconds: 60   # 断线宽限(秒):宽限期内成员保留在册,重连即恢复
 

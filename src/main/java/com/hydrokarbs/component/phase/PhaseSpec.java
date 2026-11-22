@@ -3,7 +3,7 @@ package com.hydrokarbs.component.phase;
 import java.util.Objects;
 import java.util.function.Predicate;
 
-import com.hydrokarbs.engine.instance.MatchModeInstanceView;
+import com.hydrokarbs.engine.instance.MatchPhaseInstanceView;
 
 /**
  * 阶段表条目:纯数据(06-共享组件 §6.1-#4)。只有两种条目,不设第三种:
@@ -14,7 +14,7 @@ import com.hydrokarbs.engine.instance.MatchModeInstanceView;
  * <p>给错字段在紧凑构造器响亮失败——阶段是数据不是行为,
  * 模式差异只在 Builder 声明这张表时(14-陷阱清单 §14.12)。
  */
-public record PhaseSpec(String id, Kind kind, Predicate<MatchModeInstanceView> entryWhen, Integer durationTicks) {
+public record PhaseSpec(String id, Kind kind, Predicate<MatchPhaseInstanceView> entryWhen, Integer durationTicks) {
 
     public PhaseSpec {
         if (id == null || id.trim().isEmpty()) {

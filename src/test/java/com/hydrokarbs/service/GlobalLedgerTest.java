@@ -10,6 +10,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import com.hydrokarbs.engine.phase.MatchPhase;
 import com.hydrokarbs.engine.event.SessionEvent;
 import com.hydrokarbs.engine.event.SessionEventBus;
 import com.hydrokarbs.engine.session.DissolveReason;
@@ -47,7 +48,9 @@ class GlobalLedgerTest {
     }
 
     private static Session session(String value) {
-        return new Session(new SessionSpec(id(value), "ledger-probe", java.util.List.of()),
+        // ★v1.18/36号:模式位改工厂直传(纯数据桩,占位工厂)
+        return new Session(new SessionSpec(id(value),
+                () -> new MatchPhase.Builder("ledger-probe").build(), java.util.List.of()),
                 SessionPolicy.defaults(SessionPolicy.Topology.ROTATION));
     }
 

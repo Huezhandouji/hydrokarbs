@@ -12,6 +12,7 @@ import java.util.logging.Logger;
 import org.junit.jupiter.api.Test;
 
 import com.hydrokarbs.engine.component.SessionComponent;
+import com.hydrokarbs.engine.phase.MatchPhaseProvider;
 import com.hydrokarbs.engine.event.SessionEvent;
 import com.hydrokarbs.engine.port.PlatformPort;
 import com.hydrokarbs.engine.session.DissolveReason;
@@ -30,14 +31,17 @@ import com.hydrokarbs.testkit.SessionProbeComponent;
  */
 class SessionComponentLifecycleTest {
 
+    /** 回退/初始模式工厂(★v1.18/36号,ADR-0024:建会话改工厂直传)。 */
+    private static final MatchPhaseProvider FB = SwitchHarness.provider(SwitchHarness.phase("fb", 0, 100));
+    private static final MatchPhaseProvider PROBE = SwitchHarness.provider(SwitchHarness.phase("probe-mode", 0, 100));
+
     @Test
     void awakeAndStartRunInDeclarationOrder() {
         List<String> log = new ArrayList<>();
-        SwitchHarness harness = new SwitchHarness("fb", SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("probe-mode", 0, 100));
+        SwitchHarness harness = new SwitchHarness(FB);
 
         // 同类型多件会撞装配 id(同一命名空间去重)——声明序断言用三个不同类型
-        harness.createSession("s1", "probe-mode", List.of(
+        harness.createSession("s1", PROBE, List.of(
                 SessionProbeComponent.spec(log),
                 MarkerComponent.spec(log), TailComponent.spec(log)));
 
@@ -69,9 +73,8 @@ class SessionComponentLifecycleTest {
                 return () -> laterClosed.add(true);
             }
         };
-        SwitchHarness harness = SwitchHarness.withPlatform(platform, "fb",
-                SwitchHarness.mode("fb", 0, 100), SwitchHarness.mode("probe-mode", 0, 100));
-        Session session = harness.createSession("s1", "probe-mode", List.of(
+        SwitchHarness harness = SwitchHarness.withPlatform(platform, FB);
+        Session session = harness.createSession("s1", PROBE, List.of(
                 TailComponent.spec(log),                                  // 声明序在前(逆序最后停)
                 SessionProbeComponent.spec(log).laterOnStart(5),
                 MarkerComponent.subscribing(log)));
@@ -207,9 +210,8 @@ class SessionComponentLifecycleTest {
     @Test
     void dissolveIsIdempotentForSessionComponentStop() {
         List<String> log = new ArrayList<>();
-        SwitchHarness harness = new SwitchHarness("fb", SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("probe-mode", 0, 100));
-        Session session = harness.createSession("s1", "probe-mode",
+        SwitchHarness harness = new SwitchHarness(FB);
+        Session session = harness.createSession("s1", PROBE,
                 List.of(SessionProbeComponent.spec(log)));
 
         harness.service.dissolve(session.id(), DissolveReason.ADMIN);

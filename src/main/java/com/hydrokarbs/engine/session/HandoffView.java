@@ -5,7 +5,7 @@ import java.util.Optional;
 /**
  * 交接载荷的只读面(02-核心概念 §2.5「入口交接载荷(只读)」)。
  *
- * <p>{@code MatchModeInstancePort#handoff()} 的返回类型:实例组件经
+ * <p>{@code MatchPhaseInstancePort#handoff()} 的返回类型:实例组件经
  * {@code svc().self().handoff()} 读入口交接载荷时拿到的是本只读视图——
  * 没有写口。写侧只有切换出局的 {@code onHandoff(Handoff.Builder out)} 钩子。
  */

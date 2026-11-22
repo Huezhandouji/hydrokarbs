@@ -5,7 +5,7 @@ import java.util.Optional;
 
 import com.hydrokarbs.engine.session.DissolveReason;
 import com.hydrokarbs.engine.session.Handoff;
-import com.hydrokarbs.engine.session.MatchModeSelection;
+import com.hydrokarbs.engine.session.MatchPhaseSelection;
 import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SessionMember;
 
@@ -34,14 +34,14 @@ public interface SessionPort {
      * 间隙一律 {@code empty},不得回落到旧值(14.27);经它取得的实例组件引用不得
      * 越过切换存进字段。
      */
-    Optional<MatchModeInstanceAccess> currentInstance();
+    Optional<MatchPhaseInstanceAccess> currentInstance();
 
     /**
-     * ★D8 请求模式切换:<b>与 {@code SessionService#switchMode} 同一实现</b>,
+     * ★D8 请求模式切换:<b>与 {@code SessionService#switchPhase} 同一实现</b>,
      * 受最短驻留与重入约束(§3.5)。请求口不带豁免——载荷选区中的豁免标记被剥离
      * (自动切换无豁免路径);被拒时记日志,调用方无返回面(事件总线可观察结果)。
      */
-    void requestSwitch(MatchModeSelection target, Handoff payload);
+    void requestSwitch(MatchPhaseSelection target, Handoff payload);
 
     /** ★D8 请求会话解散:<b>幂等</b>;仅会话级组件与内核可调(空场策略组件的动作落点)。 */
     void requestDissolve(DissolveReason reason);

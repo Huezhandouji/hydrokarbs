@@ -18,10 +18,10 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-import com.hydrokarbs.engine.component.MatchModeComponent;
+import com.hydrokarbs.engine.component.MatchPhaseComponent;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.HandoffView;
-import com.hydrokarbs.engine.session.MatchModeSelection;
+import com.hydrokarbs.engine.session.MatchPhaseSelection;
 import com.hydrokarbs.testkit.ProbeComponent;
 
 /**
@@ -75,13 +75,15 @@ class HandoffContractTest {
     @Test
     void oldInstanceHandoffKeysAreReadableInNextInstance() throws Exception {
         List<String> log = new ArrayList<>();
-        LinkedHashMap<String, MatchModeComponent.Specification<?>> source = new LinkedHashMap<>();
+        LinkedHashMap<String, MatchPhaseComponent.Specification<?>> source = new LinkedHashMap<>();
         source.put("writer", new ProbeComponent.Spec(log).handoffValue("carry-42"));
-        LinkedHashMap<String, MatchModeComponent.Specification<?>> empty = new LinkedHashMap<>();
-        SwitchHarness harness = new SwitchHarness("fb",
-                SwitchHarness.mode("fb", 0, 100, source),
-                SwitchHarness.mode("plain", 0, 100, empty));
-        com.hydrokarbs.engine.session.Session session = harness.createSession("carry", "fb");
+        LinkedHashMap<String, MatchPhaseComponent.Specification<?>> empty = new LinkedHashMap<>();
+        com.hydrokarbs.engine.phase.MatchPhaseProvider fb = SwitchHarness.provider(
+                SwitchHarness.phase("fb", 0, 100, source));
+        com.hydrokarbs.engine.phase.MatchPhaseProvider plain = SwitchHarness.provider(
+                SwitchHarness.phase("plain", 0, 100, empty));
+        SwitchHarness harness = new SwitchHarness(fb);   // ★v1.18/36号:初始/目标模式均工厂直传
+        com.hydrokarbs.engine.session.Session session = harness.createSession("carry", fb);
         harness.service.join(session.id(), java.util.UUID.randomUUID());
         for (int i = 0; i < 101; i++) {
             session.idleTimers();
@@ -89,8 +91,8 @@ class HandoffContractTest {
         Handoff externalPayload = Handoff.of(
                 Handoff.Key.of("admin", "note", String.class), "admin-note");
 
-        harness.service.switchMode(session.id(),
-                new MatchModeSelection("plain", Optional.empty(), true), externalPayload);
+        harness.service.switchPhase(session.id(),
+                new MatchPhaseSelection(plain, Optional.empty(), true), externalPayload);
         harness.ticker.tickAll();
         harness.ticker.tickAll();
 

@@ -16,24 +16,24 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 
 import com.hydrokarbs.engine.AttributeBag;
-import com.hydrokarbs.engine.component.MatchModeComponent;
+import com.hydrokarbs.engine.component.MatchPhaseComponent;
 import com.hydrokarbs.engine.component.SessionComponent;
-import com.hydrokarbs.engine.event.MatchModeInstanceEvent;
-import com.hydrokarbs.engine.event.MatchModeInstanceEventBus;
-import com.hydrokarbs.engine.event.MatchModeInstanceEventPort;
+import com.hydrokarbs.engine.event.MatchPhaseInstanceEvent;
+import com.hydrokarbs.engine.event.MatchPhaseInstanceEventBus;
+import com.hydrokarbs.engine.event.MatchPhaseInstanceEventPort;
 import com.hydrokarbs.engine.event.SessionEvent;
 import com.hydrokarbs.engine.event.SessionEventBus;
-import com.hydrokarbs.engine.instance.MatchModeInstanceView;
+import com.hydrokarbs.engine.instance.MatchPhaseInstanceView;
 import com.hydrokarbs.engine.instance.Participant;
-import com.hydrokarbs.engine.mode.MatchMode;
-import com.hydrokarbs.engine.mode.MatchModeMetadata;
-import com.hydrokarbs.engine.mode.MatchModeProvider;
+import com.hydrokarbs.engine.phase.MatchPhase;
+import com.hydrokarbs.engine.phase.MatchPhaseMetadata;
+import com.hydrokarbs.engine.phase.MatchPhaseProvider;
 import com.hydrokarbs.engine.port.JoinAdmission;
 import com.hydrokarbs.engine.port.JoinContext;
 import com.hydrokarbs.engine.port.JoinDecision;
-import com.hydrokarbs.engine.port.MatchModeInstanceAccess;
-import com.hydrokarbs.engine.port.MatchModeInstancePort;
-import com.hydrokarbs.engine.port.MatchModeInstanceServices;
+import com.hydrokarbs.engine.port.MatchPhaseInstanceAccess;
+import com.hydrokarbs.engine.port.MatchPhaseInstancePort;
+import com.hydrokarbs.engine.port.MatchPhaseInstanceServices;
 import com.hydrokarbs.engine.port.SessionEventPort;
 import com.hydrokarbs.engine.port.SessionPort;
 import com.hydrokarbs.engine.port.SessionServices;
@@ -44,7 +44,7 @@ import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.HandoffView;
 import com.hydrokarbs.engine.session.JoinResult;
 import com.hydrokarbs.engine.session.LeaveReason;
-import com.hydrokarbs.engine.session.MatchModeSelection;
+import com.hydrokarbs.engine.session.MatchPhaseSelection;
 import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SwitchResult;
 import com.hydrokarbs.engine.session.TransitionIntent;
@@ -61,7 +61,6 @@ import com.hydrokarbs.component.rule.RuleContext;
 import com.hydrokarbs.component.session.EmptyArenaComponent;
 import com.hydrokarbs.map.MapDefinition;
 import com.hydrokarbs.api.view.MapInfo;
-import com.hydrokarbs.api.view.MatchModeInfo;
 import com.hydrokarbs.api.view.SessionInfo;
 
 /**
@@ -80,52 +79,53 @@ class ApiSurfaceTest {
     /** 白名单逐包清单(出处见类注;顺序 = 注释块序,无语义)。 */
     private static final List<Class<?>> WHITELIST = List.of(
             // ── api/**(07 §7.1 全部公开类型;★v1.6 起 SessionComponentProvider 出册;
-            //    ★v1.15/33 号 SessionHandle 入册——控制面句柄,ADR-0021) ──
+            //    ★v1.15/33 号 SessionHandle 入册——控制面句柄,ADR-0021;
+            //    ★v1.18/36号:模式快照视图出册——模式目录随注册面退场,ADR-0024) ──
             HydrokarbsApi.class, EventSubscription.class, SessionRecipe.class,
             SessionHandle.class,
             SessionEventView.class,
             SessionEventView.Created.class, SessionEventView.MemberJoined.class,
             SessionEventView.MemberLeft.class, SessionEventView.MemberReconnected.class,
-            SessionEventView.ModeSwitchStarted.class, SessionEventView.ModeSwitchCompleted.class,
+            SessionEventView.PhaseSwitchStarted.class, SessionEventView.PhaseSwitchCompleted.class,
             SessionEventView.Dissolved.class, SessionEventView.ComponentQuarantined.class,
-            SessionInfo.class, MatchModeInfo.class, MapInfo.class,
-            // ── engine.mode/**(19-D6;★v1.13/31 号:DefaultTransition 出册) ──
-            MatchMode.class, MatchMode.Builder.class, MatchMode.ComponentEntry.class,
-            MatchModeMetadata.class, MatchModeProvider.class,
+            SessionInfo.class, MapInfo.class,
+            // ── engine.phase/**(19-D6;★v1.13/31 号:DefaultTransition 出册) ──
+            MatchPhase.class, MatchPhase.Builder.class, MatchPhase.ComponentEntry.class,
+            MatchPhaseMetadata.class, MatchPhaseProvider.class,
             // ── 两级组件基类 + Specification/Snapshot/Factory(不含 Registry,19-D6) ──
-            MatchModeComponent.class, MatchModeComponent.Specification.class,
-            MatchModeComponent.Specification.Snapshot.class, MatchModeComponent.Factory.class,
+            MatchPhaseComponent.class, MatchPhaseComponent.Specification.class,
+            MatchPhaseComponent.Specification.Snapshot.class, MatchPhaseComponent.Factory.class,
             SessionComponent.class, SessionComponent.Specification.class,
             SessionComponent.Specification.Snapshot.class, SessionComponent.Factory.class,
             // ── engine.session 值类型(D6 九件 + HandoffView 签名闭包;SessionSpec 不在册,19-D14;
-            //    ★v1.17/35 号:MatchModeConfig 随模式配置面退场出册) ──
+            //    ★v1.17/35 号:MatchPhaseConfig 随模式配置面退场出册) ──
             Handoff.class, Handoff.Key.class, Handoff.Builder.class, HandoffView.class,
-            EndResult.class, TransitionIntent.class, MatchModeSelection.class,
+            EndResult.class, TransitionIntent.class, MatchPhaseSelection.class,
             SwitchResult.class, SwitchResult.Succeeded.class, SwitchResult.Rejected.class,
             SwitchResult.Reason.class, JoinResult.class, JoinResult.Joined.class,
             JoinResult.Rejected.class, LeaveReason.class, DissolveReason.class,
             SessionId.class,
             // ── engine.port 契约(19-D6 + JoinContext/JoinDecision 签名闭包;
             //    AttributeBag 实为 engine 根,声明词料容器) ──
-            MatchModeInstanceServices.class, MatchModeInstancePort.class,
-            SessionServices.class, SessionPort.class, MatchModeInstanceAccess.class,
+            MatchPhaseInstanceServices.class, MatchPhaseInstancePort.class,
+            SessionServices.class, SessionPort.class, MatchPhaseInstanceAccess.class,
             SessionView.class, JoinAdmission.class, JoinContext.class,
             JoinDecision.class, JoinDecision.Kind.class, AttributeBag.class,
             AttributeBag.Key.class, AttributeBag.Builder.class,
             // ── engine.event/**(19-D6 整包口径) ──
             SessionEvent.class, SessionEvent.SessionCreated.class,
             SessionEvent.MemberJoined.class, SessionEvent.MemberLeft.class,
-            SessionEvent.MemberReconnected.class, SessionEvent.ModeSwitchStarted.class,
-            SessionEvent.ModeSwitchCompleted.class, SessionEvent.SessionDissolved.class,
+            SessionEvent.MemberReconnected.class, SessionEvent.PhaseSwitchStarted.class,
+            SessionEvent.PhaseSwitchCompleted.class, SessionEvent.SessionDissolved.class,
             SessionEvent.SessionComponentQuarantined.class, SessionEventPort.class,
-            SessionEventBus.class, MatchModeInstanceEvent.class,
-            MatchModeInstanceEvent.Structural.class, MatchModeInstanceEvent.MatchModeInstanceStarted.class,
-            MatchModeInstanceEvent.MatchModeInstanceEnded.class, MatchModeInstanceEvent.ParticipantJoined.class,
-            MatchModeInstanceEvent.ParticipantLeft.class, MatchModeInstanceEvent.ParticipantSpawned.class,
-            MatchModeInstanceEvent.ParticipantKilled.class, MatchModeInstanceEvent.Custom.class,
-            MatchModeInstanceEventPort.class, MatchModeInstanceEventBus.class,
+            SessionEventBus.class, MatchPhaseInstanceEvent.class,
+            MatchPhaseInstanceEvent.Structural.class, MatchPhaseInstanceEvent.MatchPhaseInstanceStarted.class,
+            MatchPhaseInstanceEvent.MatchPhaseInstanceEnded.class, MatchPhaseInstanceEvent.ParticipantJoined.class,
+            MatchPhaseInstanceEvent.ParticipantLeft.class, MatchPhaseInstanceEvent.ParticipantSpawned.class,
+            MatchPhaseInstanceEvent.ParticipantKilled.class, MatchPhaseInstanceEvent.Custom.class,
+            MatchPhaseInstanceEventPort.class, MatchPhaseInstanceEventBus.class,
             // ── engine.instance 只读视图(component/ 数据件签名闭包补充) ──
-            MatchModeInstanceView.class, Participant.class,
+            MatchPhaseInstanceView.class, Participant.class,
             // ── component/** 公开数据件与事件类型(19-D6) ──
             EndCondition.class, GateVerdict.class, MatchOutcome.class, MatchOutcome.Kind.class,
             EndGateComponent.class, EndGateComponent.Spec.class, PhaseChanged.class,
@@ -213,27 +213,33 @@ class ApiSurfaceTest {
      *  合成公开行);sessionOf/session/sessions 泛型实参变化不显于快照行(getReturnType
      *  归一盲区,HydrokarbsApiImplTest 补断言),行面不动。SessionInfo 行不动。
      *  ★v1.16/34 号增量:HydrokarbsApi#leaveSession(UUID):boolean 1 行追加。
-     *  ★v1.17/35 号增量:模式配置面退场——MatchModeConfig 出册(4 行删)、
-     *  MatchModeInstanceView#cfg()/MatchModeInstancePort#cfg() 2 行删、
+     *  ★v1.17/35 号增量:模式配置面退场——MatchPhaseConfig 出册(4 行删)、
+     *  MatchPhaseInstanceView#cfg()/MatchPhaseInstancePort#cfg() 2 行删、
      *  checkMap/createInstance/build 无参化或单参化 3 行重录、
      *  ComponentEntry#mapCheck() 返回 BiFunction→Function 1 行重录。
+     *  ★v1.18/36号增量(ADR-0024):模式注册机制整链退场——HydrokarbsApi 模式注册
+     *  4 行删(注册/摘除/目录两查,15 法 → 11 法)、模式快照视图整类出册(10 行删)、
+     *  工厂自报 id 法 1 行删、实例级切换入口法 1 行删(实例组件切换口退场)、
+     *  拒绝码「目标不在册」1 行删(码表恰 2 个)、
+     *  SessionRecipe#initialPhase/of 与 MatchPhaseSelection#provider/of 工厂直传
+     *  4 行重录、SessionCreated#initialPhaseId/of 2 行删改(事件载荷瘦身)、
+     *  MatchPhase#matchesMapTags 1 行追加(31 号决策 B 谓词迁入聚合根,基线 9 法 → 10 法)、
+     *  模式模板只读端口随词根清零更名 → Access#/Services#phaseInfo 返回类型 2 行重录
+     *  (原名含已退场 api 视图快照同词根,门禁违禁词根清零;终审钦点,端口存活仅更名)。
+     *  重录背书 = ADR-0024/36号修正案。
      *  由 {@code snapshotLines()} 同算法生成后粘贴;须先于 BASELINE 声明。 */
     private static final String BASELINE_TEXT = """
 com.hydrokarbs.api.EventSubscription#close():void
 com.hydrokarbs.api.HydrokarbsApi#createSession(com.hydrokarbs.api.SessionRecipe):com.hydrokarbs.api.SessionHandle
 com.hydrokarbs.api.HydrokarbsApi#leaveSession(java.util.UUID):boolean
 com.hydrokarbs.api.HydrokarbsApi#maps():java.util.List
-com.hydrokarbs.api.HydrokarbsApi#mode(java.lang.String):java.util.Optional
-com.hydrokarbs.api.HydrokarbsApi#modes():java.util.List
 com.hydrokarbs.api.HydrokarbsApi#registerMap(org.bukkit.plugin.Plugin,com.hydrokarbs.map.MapDefinition):com.hydrokarbs.api.view.MapInfo
-com.hydrokarbs.api.HydrokarbsApi#registerMode(org.bukkit.plugin.Plugin,com.hydrokarbs.engine.mode.MatchModeProvider):com.hydrokarbs.api.view.MatchModeInfo
 com.hydrokarbs.api.HydrokarbsApi#registerSessionComponents(org.bukkit.plugin.Plugin,java.util.List):void
 com.hydrokarbs.api.HydrokarbsApi#session(java.lang.String):java.util.Optional
 com.hydrokarbs.api.HydrokarbsApi#sessionOf(java.util.UUID):java.util.Optional
 com.hydrokarbs.api.HydrokarbsApi#sessions():java.util.List
 com.hydrokarbs.api.HydrokarbsApi#subscribeSessionEvents(java.util.function.Consumer):com.hydrokarbs.api.EventSubscription
 com.hydrokarbs.api.HydrokarbsApi#unregisterMap(org.bukkit.plugin.Plugin,java.lang.String):void
-com.hydrokarbs.api.HydrokarbsApi#unregisterMode(org.bukkit.plugin.Plugin,java.lang.String):void
 com.hydrokarbs.api.HydrokarbsApi#unregisterSessionComponents(org.bukkit.plugin.Plugin):void
 com.hydrokarbs.api.SessionEventView#tick():long
 com.hydrokarbs.api.SessionEventView$ComponentQuarantined#cause():java.lang.String
@@ -273,33 +279,33 @@ com.hydrokarbs.api.SessionEventView$MemberReconnected#player():java.util.UUID
 com.hydrokarbs.api.SessionEventView$MemberReconnected#session():com.hydrokarbs.engine.session.SessionId
 com.hydrokarbs.api.SessionEventView$MemberReconnected#tick():long
 com.hydrokarbs.api.SessionEventView$MemberReconnected#toString():java.lang.String
-com.hydrokarbs.api.SessionEventView$ModeSwitchCompleted#equals(java.lang.Object):boolean
-com.hydrokarbs.api.SessionEventView$ModeSwitchCompleted#from():java.lang.String
-com.hydrokarbs.api.SessionEventView$ModeSwitchCompleted#hashCode():int
-com.hydrokarbs.api.SessionEventView$ModeSwitchCompleted#ok():boolean
-com.hydrokarbs.api.SessionEventView$ModeSwitchCompleted#session():com.hydrokarbs.engine.session.SessionId
-com.hydrokarbs.api.SessionEventView$ModeSwitchCompleted#tick():long
-com.hydrokarbs.api.SessionEventView$ModeSwitchCompleted#to():java.lang.String
-com.hydrokarbs.api.SessionEventView$ModeSwitchCompleted#toString():java.lang.String
-com.hydrokarbs.api.SessionEventView$ModeSwitchStarted#equals(java.lang.Object):boolean
-com.hydrokarbs.api.SessionEventView$ModeSwitchStarted#from():java.lang.String
-com.hydrokarbs.api.SessionEventView$ModeSwitchStarted#hashCode():int
-com.hydrokarbs.api.SessionEventView$ModeSwitchStarted#session():com.hydrokarbs.engine.session.SessionId
-com.hydrokarbs.api.SessionEventView$ModeSwitchStarted#tick():long
-com.hydrokarbs.api.SessionEventView$ModeSwitchStarted#to():java.lang.String
-com.hydrokarbs.api.SessionEventView$ModeSwitchStarted#toString():java.lang.String
+com.hydrokarbs.api.SessionEventView$PhaseSwitchCompleted#equals(java.lang.Object):boolean
+com.hydrokarbs.api.SessionEventView$PhaseSwitchCompleted#from():java.lang.String
+com.hydrokarbs.api.SessionEventView$PhaseSwitchCompleted#hashCode():int
+com.hydrokarbs.api.SessionEventView$PhaseSwitchCompleted#ok():boolean
+com.hydrokarbs.api.SessionEventView$PhaseSwitchCompleted#session():com.hydrokarbs.engine.session.SessionId
+com.hydrokarbs.api.SessionEventView$PhaseSwitchCompleted#tick():long
+com.hydrokarbs.api.SessionEventView$PhaseSwitchCompleted#to():java.lang.String
+com.hydrokarbs.api.SessionEventView$PhaseSwitchCompleted#toString():java.lang.String
+com.hydrokarbs.api.SessionEventView$PhaseSwitchStarted#equals(java.lang.Object):boolean
+com.hydrokarbs.api.SessionEventView$PhaseSwitchStarted#from():java.lang.String
+com.hydrokarbs.api.SessionEventView$PhaseSwitchStarted#hashCode():int
+com.hydrokarbs.api.SessionEventView$PhaseSwitchStarted#session():com.hydrokarbs.engine.session.SessionId
+com.hydrokarbs.api.SessionEventView$PhaseSwitchStarted#tick():long
+com.hydrokarbs.api.SessionEventView$PhaseSwitchStarted#to():java.lang.String
+com.hydrokarbs.api.SessionEventView$PhaseSwitchStarted#toString():java.lang.String
 com.hydrokarbs.api.SessionHandle#info():java.util.Optional
 com.hydrokarbs.api.SessionHandle#join(java.util.UUID):com.hydrokarbs.engine.session.JoinResult
 com.hydrokarbs.api.SessionHandle#leave(java.util.UUID,com.hydrokarbs.engine.session.LeaveReason):void
 com.hydrokarbs.api.SessionHandle#sessionId():java.lang.String
-com.hydrokarbs.api.SessionHandle#switchMode(com.hydrokarbs.engine.session.MatchModeSelection,com.hydrokarbs.engine.session.Handoff):java.util.concurrent.CompletableFuture
+com.hydrokarbs.api.SessionHandle#switchPhase(com.hydrokarbs.engine.session.MatchPhaseSelection,com.hydrokarbs.engine.session.Handoff):java.util.concurrent.CompletableFuture
 com.hydrokarbs.api.SessionRecipe#equals(java.lang.Object):boolean
 com.hydrokarbs.api.SessionRecipe#extraComponents():java.util.List
 com.hydrokarbs.api.SessionRecipe#hashCode():int
 com.hydrokarbs.api.SessionRecipe#initialMapId():java.util.Optional
-com.hydrokarbs.api.SessionRecipe#initialModeId():java.lang.String
+com.hydrokarbs.api.SessionRecipe#initialPhase():com.hydrokarbs.engine.phase.MatchPhaseProvider
 com.hydrokarbs.api.SessionRecipe#mapPool():java.util.List
-com.hydrokarbs.api.SessionRecipe#of(java.lang.String,java.lang.String):com.hydrokarbs.api.SessionRecipe
+com.hydrokarbs.api.SessionRecipe#of(com.hydrokarbs.engine.phase.MatchPhaseProvider,java.lang.String):com.hydrokarbs.api.SessionRecipe
 com.hydrokarbs.api.SessionRecipe#toString():java.lang.String
 com.hydrokarbs.api.view.MapInfo#equals(java.lang.Object):boolean
 com.hydrokarbs.api.view.MapInfo#hashCode():int
@@ -307,32 +313,21 @@ com.hydrokarbs.api.view.MapInfo#id():java.lang.String
 com.hydrokarbs.api.view.MapInfo#resetStrategy():java.lang.String
 com.hydrokarbs.api.view.MapInfo#tags():java.util.Set
 com.hydrokarbs.api.view.MapInfo#toString():java.lang.String
-com.hydrokarbs.api.view.MatchModeInfo#description():java.util.List
-com.hydrokarbs.api.view.MatchModeInfo#displayName():java.lang.String
-com.hydrokarbs.api.view.MatchModeInfo#equals(java.lang.Object):boolean
-com.hydrokarbs.api.view.MatchModeInfo#hashCode():int
-com.hydrokarbs.api.view.MatchModeInfo#icon():org.bukkit.Material
-com.hydrokarbs.api.view.MatchModeInfo#id():java.lang.String
-com.hydrokarbs.api.view.MatchModeInfo#mapTags():java.util.Set
-com.hydrokarbs.api.view.MatchModeInfo#maxParticipants():int
-com.hydrokarbs.api.view.MatchModeInfo#minParticipants():int
-com.hydrokarbs.api.view.MatchModeInfo#recordsHistory():boolean
-com.hydrokarbs.api.view.MatchModeInfo#toString():java.lang.String
 com.hydrokarbs.api.view.SessionInfo#equals(java.lang.Object):boolean
 com.hydrokarbs.api.view.SessionInfo#hashCode():int
 com.hydrokarbs.api.view.SessionInfo#mapId():java.lang.String
 com.hydrokarbs.api.view.SessionInfo#members():java.util.List
-com.hydrokarbs.api.view.SessionInfo#modeId():java.lang.String
+com.hydrokarbs.api.view.SessionInfo#phaseId():java.lang.String
 com.hydrokarbs.api.view.SessionInfo#sessionId():java.lang.String
 com.hydrokarbs.api.view.SessionInfo#state():java.lang.String
 com.hydrokarbs.api.view.SessionInfo#toString():java.lang.String
-com.hydrokarbs.component.endgate.EndCondition#evaluate(com.hydrokarbs.engine.instance.MatchModeInstanceView):java.util.Optional
+com.hydrokarbs.component.endgate.EndCondition#evaluate(com.hydrokarbs.engine.instance.MatchPhaseInstanceView):java.util.Optional
 com.hydrokarbs.component.endgate.EndCondition#priority():int
 com.hydrokarbs.component.endgate.EndGateComponent#HANDOFF_OUTCOME:com.hydrokarbs.engine.session.Handoff$Key
 com.hydrokarbs.component.endgate.EndGateComponent#onHandoff(com.hydrokarbs.engine.session.Handoff$Builder):void
 com.hydrokarbs.component.endgate.EndGateComponent#outcome():java.util.Optional
 com.hydrokarbs.component.endgate.EndGateComponent#update():void
-com.hydrokarbs.component.endgate.EndGateComponent$Spec#create(java.lang.String,com.hydrokarbs.engine.port.MatchModeInstanceServices):com.hydrokarbs.component.endgate.EndGateComponent
+com.hydrokarbs.component.endgate.EndGateComponent$Spec#create(java.lang.String,com.hydrokarbs.engine.port.MatchPhaseInstanceServices):com.hydrokarbs.component.endgate.EndGateComponent
 com.hydrokarbs.component.endgate.GateVerdict#equals(java.lang.Object):boolean
 com.hydrokarbs.component.endgate.GateVerdict#hashCode():int
 com.hydrokarbs.component.endgate.GateVerdict#intent():java.util.Optional
@@ -369,7 +364,7 @@ com.hydrokarbs.component.phase.PhaseComponent$PhaseCountdown#hashCode():int
 com.hydrokarbs.component.phase.PhaseComponent$PhaseCountdown#remainingTicks():int
 com.hydrokarbs.component.phase.PhaseComponent$PhaseCountdown#toString():java.lang.String
 com.hydrokarbs.component.phase.PhaseComponent$PhaseCountdown#totalTicks():int
-com.hydrokarbs.component.phase.PhaseComponent$Spec#create(java.lang.String,com.hydrokarbs.engine.port.MatchModeInstanceServices):com.hydrokarbs.component.phase.PhaseComponent
+com.hydrokarbs.component.phase.PhaseComponent$Spec#create(java.lang.String,com.hydrokarbs.engine.port.MatchPhaseInstanceServices):com.hydrokarbs.component.phase.PhaseComponent
 com.hydrokarbs.component.phase.PhaseSpec#durationTicks():java.lang.Integer
 com.hydrokarbs.component.phase.PhaseSpec#entryWhen():java.util.function.Predicate
 com.hydrokarbs.component.phase.PhaseSpec#equals(java.lang.Object):boolean
@@ -388,10 +383,10 @@ com.hydrokarbs.component.rule.Rule#then():java.util.function.Consumer
 com.hydrokarbs.component.rule.Rule#toString():java.lang.String
 com.hydrokarbs.component.rule.Rule#trigger():java.util.function.Predicate
 com.hydrokarbs.component.rule.Rule#when():java.util.function.Predicate
-com.hydrokarbs.component.rule.RuleBookComponent#onEvent(com.hydrokarbs.engine.event.MatchModeInstanceEvent):void
-com.hydrokarbs.component.rule.RuleBookComponent$Spec#create(java.lang.String,com.hydrokarbs.engine.port.MatchModeInstanceServices):com.hydrokarbs.component.rule.RuleBookComponent
-com.hydrokarbs.component.rule.RuleContext#event():com.hydrokarbs.engine.event.MatchModeInstanceEvent
-com.hydrokarbs.component.rule.RuleContext#eventAs(java.lang.Class):com.hydrokarbs.engine.event.MatchModeInstanceEvent
+com.hydrokarbs.component.rule.RuleBookComponent#onEvent(com.hydrokarbs.engine.event.MatchPhaseInstanceEvent):void
+com.hydrokarbs.component.rule.RuleBookComponent$Spec#create(java.lang.String,com.hydrokarbs.engine.port.MatchPhaseInstanceServices):com.hydrokarbs.component.rule.RuleBookComponent
+com.hydrokarbs.component.rule.RuleContext#event():com.hydrokarbs.engine.event.MatchPhaseInstanceEvent
+com.hydrokarbs.component.rule.RuleContext#eventAs(java.lang.Class):com.hydrokarbs.engine.event.MatchPhaseInstanceEvent
 com.hydrokarbs.component.session.EmptyArenaComponent#dissolveRequested():boolean
 com.hydrokarbs.component.session.EmptyArenaComponent#emptyTicks():long
 com.hydrokarbs.component.session.EmptyArenaComponent#start():void
@@ -411,29 +406,29 @@ com.hydrokarbs.engine.AttributeBag$Key#name():java.lang.String
 com.hydrokarbs.engine.AttributeBag$Key#of(java.lang.String,java.lang.Class):com.hydrokarbs.engine.AttributeBag$Key
 com.hydrokarbs.engine.AttributeBag$Key#toString():java.lang.String
 com.hydrokarbs.engine.AttributeBag$Key#type():java.lang.Class
-com.hydrokarbs.engine.component.MatchModeComponent#awake():void
-com.hydrokarbs.engine.component.MatchModeComponent#id():java.lang.String
-com.hydrokarbs.engine.component.MatchModeComponent#onEvent(com.hydrokarbs.engine.event.MatchModeInstanceEvent):void
-com.hydrokarbs.engine.component.MatchModeComponent#onHandoff(com.hydrokarbs.engine.session.Handoff$Builder):void
-com.hydrokarbs.engine.component.MatchModeComponent#start():void
-com.hydrokarbs.engine.component.MatchModeComponent#stop():void
-com.hydrokarbs.engine.component.MatchModeComponent#update():void
-com.hydrokarbs.engine.component.MatchModeComponent$Factory#create(java.lang.String,com.hydrokarbs.engine.port.MatchModeInstanceServices):com.hydrokarbs.engine.component.MatchModeComponent
-com.hydrokarbs.engine.component.MatchModeComponent$Specification#bindId(java.lang.String):void
-com.hydrokarbs.engine.component.MatchModeComponent$Specification#checkMap(com.hydrokarbs.map.MapDefinition):java.util.List
-com.hydrokarbs.engine.component.MatchModeComponent$Specification#create(java.lang.String,com.hydrokarbs.engine.port.MatchModeInstanceServices):com.hydrokarbs.engine.component.MatchModeComponent
-com.hydrokarbs.engine.component.MatchModeComponent$Specification#freeze():com.hydrokarbs.engine.component.MatchModeComponent$Specification$Snapshot
-com.hydrokarbs.engine.component.MatchModeComponent$Specification#providedType():java.lang.Class
-com.hydrokarbs.engine.component.MatchModeComponent$Specification#requires(java.lang.Class):com.hydrokarbs.engine.component.MatchModeComponent$Specification
-com.hydrokarbs.engine.component.MatchModeComponent$Specification#requiresOptional(java.lang.Class):com.hydrokarbs.engine.component.MatchModeComponent$Specification
-com.hydrokarbs.engine.component.MatchModeComponent$Specification$Snapshot#descriptorLabel():java.lang.String
-com.hydrokarbs.engine.component.MatchModeComponent$Specification$Snapshot#equals(java.lang.Object):boolean
-com.hydrokarbs.engine.component.MatchModeComponent$Specification$Snapshot#factory():com.hydrokarbs.engine.component.MatchModeComponent$Factory
-com.hydrokarbs.engine.component.MatchModeComponent$Specification$Snapshot#hashCode():int
-com.hydrokarbs.engine.component.MatchModeComponent$Specification$Snapshot#optionalTypes():java.util.List
-com.hydrokarbs.engine.component.MatchModeComponent$Specification$Snapshot#providedType():java.lang.Class
-com.hydrokarbs.engine.component.MatchModeComponent$Specification$Snapshot#requiredTypes():java.util.List
-com.hydrokarbs.engine.component.MatchModeComponent$Specification$Snapshot#toString():java.lang.String
+com.hydrokarbs.engine.component.MatchPhaseComponent#awake():void
+com.hydrokarbs.engine.component.MatchPhaseComponent#id():java.lang.String
+com.hydrokarbs.engine.component.MatchPhaseComponent#onEvent(com.hydrokarbs.engine.event.MatchPhaseInstanceEvent):void
+com.hydrokarbs.engine.component.MatchPhaseComponent#onHandoff(com.hydrokarbs.engine.session.Handoff$Builder):void
+com.hydrokarbs.engine.component.MatchPhaseComponent#start():void
+com.hydrokarbs.engine.component.MatchPhaseComponent#stop():void
+com.hydrokarbs.engine.component.MatchPhaseComponent#update():void
+com.hydrokarbs.engine.component.MatchPhaseComponent$Factory#create(java.lang.String,com.hydrokarbs.engine.port.MatchPhaseInstanceServices):com.hydrokarbs.engine.component.MatchPhaseComponent
+com.hydrokarbs.engine.component.MatchPhaseComponent$Specification#bindId(java.lang.String):void
+com.hydrokarbs.engine.component.MatchPhaseComponent$Specification#checkMap(com.hydrokarbs.map.MapDefinition):java.util.List
+com.hydrokarbs.engine.component.MatchPhaseComponent$Specification#create(java.lang.String,com.hydrokarbs.engine.port.MatchPhaseInstanceServices):com.hydrokarbs.engine.component.MatchPhaseComponent
+com.hydrokarbs.engine.component.MatchPhaseComponent$Specification#freeze():com.hydrokarbs.engine.component.MatchPhaseComponent$Specification$Snapshot
+com.hydrokarbs.engine.component.MatchPhaseComponent$Specification#providedType():java.lang.Class
+com.hydrokarbs.engine.component.MatchPhaseComponent$Specification#requires(java.lang.Class):com.hydrokarbs.engine.component.MatchPhaseComponent$Specification
+com.hydrokarbs.engine.component.MatchPhaseComponent$Specification#requiresOptional(java.lang.Class):com.hydrokarbs.engine.component.MatchPhaseComponent$Specification
+com.hydrokarbs.engine.component.MatchPhaseComponent$Specification$Snapshot#descriptorLabel():java.lang.String
+com.hydrokarbs.engine.component.MatchPhaseComponent$Specification$Snapshot#equals(java.lang.Object):boolean
+com.hydrokarbs.engine.component.MatchPhaseComponent$Specification$Snapshot#factory():com.hydrokarbs.engine.component.MatchPhaseComponent$Factory
+com.hydrokarbs.engine.component.MatchPhaseComponent$Specification$Snapshot#hashCode():int
+com.hydrokarbs.engine.component.MatchPhaseComponent$Specification$Snapshot#optionalTypes():java.util.List
+com.hydrokarbs.engine.component.MatchPhaseComponent$Specification$Snapshot#providedType():java.lang.Class
+com.hydrokarbs.engine.component.MatchPhaseComponent$Specification$Snapshot#requiredTypes():java.util.List
+com.hydrokarbs.engine.component.MatchPhaseComponent$Specification$Snapshot#toString():java.lang.String
 com.hydrokarbs.engine.component.SessionComponent#awake():void
 com.hydrokarbs.engine.component.SessionComponent#id():java.lang.String
 com.hydrokarbs.engine.component.SessionComponent#onEvent(com.hydrokarbs.engine.event.SessionEvent):void
@@ -454,61 +449,61 @@ com.hydrokarbs.engine.component.SessionComponent$Specification$Snapshot#optional
 com.hydrokarbs.engine.component.SessionComponent$Specification$Snapshot#providedType():java.lang.Class
 com.hydrokarbs.engine.component.SessionComponent$Specification$Snapshot#requiredTypes():java.util.List
 com.hydrokarbs.engine.component.SessionComponent$Specification$Snapshot#toString():java.lang.String
-com.hydrokarbs.engine.event.MatchModeInstanceEvent#is(java.lang.Class):boolean
-com.hydrokarbs.engine.event.MatchModeInstanceEvent#occurredAtMillis():long
-com.hydrokarbs.engine.event.MatchModeInstanceEvent#tick():int
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$Custom#equals(java.lang.Object):boolean
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$Custom#hashCode():int
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$Custom#occurredAtMillis():long
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$Custom#of(java.lang.String):com.hydrokarbs.engine.event.MatchModeInstanceEvent$Custom
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$Custom#payload():java.util.Map
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$Custom#tick():int
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$Custom#toString():java.lang.String
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$Custom#type():java.lang.String
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$MatchModeInstanceEnded#equals(java.lang.Object):boolean
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$MatchModeInstanceEnded#hashCode():int
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$MatchModeInstanceEnded#occurredAtMillis():long
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$MatchModeInstanceEnded#tick():int
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$MatchModeInstanceEnded#toString():java.lang.String
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$MatchModeInstanceStarted#equals(java.lang.Object):boolean
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$MatchModeInstanceStarted#hashCode():int
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$MatchModeInstanceStarted#occurredAtMillis():long
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$MatchModeInstanceStarted#tick():int
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$MatchModeInstanceStarted#toString():java.lang.String
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantJoined#equals(java.lang.Object):boolean
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantJoined#hashCode():int
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantJoined#occurredAtMillis():long
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantJoined#player():java.util.UUID
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantJoined#tick():int
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantJoined#toString():java.lang.String
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantKilled#cause():org.bukkit.event.entity.EntityDamageEvent$DamageCause
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantKilled#equals(java.lang.Object):boolean
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantKilled#hashCode():int
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantKilled#killer():java.util.UUID
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantKilled#occurredAtMillis():long
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantKilled#tick():int
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantKilled#toString():java.lang.String
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantKilled#victim():java.util.UUID
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantLeft#equals(java.lang.Object):boolean
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantLeft#hashCode():int
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantLeft#occurredAtMillis():long
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantLeft#player():java.util.UUID
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantLeft#tick():int
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantLeft#toString():java.lang.String
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantSpawned#equals(java.lang.Object):boolean
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantSpawned#hashCode():int
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantSpawned#occurredAtMillis():long
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantSpawned#player():java.util.UUID
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantSpawned#tick():int
-com.hydrokarbs.engine.event.MatchModeInstanceEvent$ParticipantSpawned#toString():java.lang.String
-com.hydrokarbs.engine.event.MatchModeInstanceEventBus#DEFAULT_PRIORITY:int
-com.hydrokarbs.engine.event.MatchModeInstanceEventBus#clear():void
-com.hydrokarbs.engine.event.MatchModeInstanceEventBus#publish(com.hydrokarbs.engine.event.MatchModeInstanceEvent):void
-com.hydrokarbs.engine.event.MatchModeInstanceEventBus#subscribe(java.lang.Class,int,java.util.function.Consumer):void
-com.hydrokarbs.engine.event.MatchModeInstanceEventBus#subscribe(java.lang.Class,java.util.function.Consumer):void
-com.hydrokarbs.engine.event.MatchModeInstanceEventPort#publish(com.hydrokarbs.engine.event.MatchModeInstanceEvent):void
-com.hydrokarbs.engine.event.MatchModeInstanceEventPort#subscribe(java.lang.Class,int,java.util.function.Consumer):void
-com.hydrokarbs.engine.event.MatchModeInstanceEventPort#subscribe(java.lang.Class,java.util.function.Consumer):void
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent#is(java.lang.Class):boolean
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent#occurredAtMillis():long
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent#tick():int
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$Custom#equals(java.lang.Object):boolean
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$Custom#hashCode():int
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$Custom#occurredAtMillis():long
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$Custom#of(java.lang.String):com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$Custom
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$Custom#payload():java.util.Map
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$Custom#tick():int
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$Custom#toString():java.lang.String
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$Custom#type():java.lang.String
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$MatchPhaseInstanceEnded#equals(java.lang.Object):boolean
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$MatchPhaseInstanceEnded#hashCode():int
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$MatchPhaseInstanceEnded#occurredAtMillis():long
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$MatchPhaseInstanceEnded#tick():int
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$MatchPhaseInstanceEnded#toString():java.lang.String
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$MatchPhaseInstanceStarted#equals(java.lang.Object):boolean
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$MatchPhaseInstanceStarted#hashCode():int
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$MatchPhaseInstanceStarted#occurredAtMillis():long
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$MatchPhaseInstanceStarted#tick():int
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$MatchPhaseInstanceStarted#toString():java.lang.String
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantJoined#equals(java.lang.Object):boolean
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantJoined#hashCode():int
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantJoined#occurredAtMillis():long
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantJoined#player():java.util.UUID
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantJoined#tick():int
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantJoined#toString():java.lang.String
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantKilled#cause():org.bukkit.event.entity.EntityDamageEvent$DamageCause
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantKilled#equals(java.lang.Object):boolean
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantKilled#hashCode():int
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantKilled#killer():java.util.UUID
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantKilled#occurredAtMillis():long
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantKilled#tick():int
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantKilled#toString():java.lang.String
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantKilled#victim():java.util.UUID
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantLeft#equals(java.lang.Object):boolean
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantLeft#hashCode():int
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantLeft#occurredAtMillis():long
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantLeft#player():java.util.UUID
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantLeft#tick():int
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantLeft#toString():java.lang.String
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantSpawned#equals(java.lang.Object):boolean
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantSpawned#hashCode():int
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantSpawned#occurredAtMillis():long
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantSpawned#player():java.util.UUID
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantSpawned#tick():int
+com.hydrokarbs.engine.event.MatchPhaseInstanceEvent$ParticipantSpawned#toString():java.lang.String
+com.hydrokarbs.engine.event.MatchPhaseInstanceEventBus#DEFAULT_PRIORITY:int
+com.hydrokarbs.engine.event.MatchPhaseInstanceEventBus#clear():void
+com.hydrokarbs.engine.event.MatchPhaseInstanceEventBus#publish(com.hydrokarbs.engine.event.MatchPhaseInstanceEvent):void
+com.hydrokarbs.engine.event.MatchPhaseInstanceEventBus#subscribe(java.lang.Class,int,java.util.function.Consumer):void
+com.hydrokarbs.engine.event.MatchPhaseInstanceEventBus#subscribe(java.lang.Class,java.util.function.Consumer):void
+com.hydrokarbs.engine.event.MatchPhaseInstanceEventPort#publish(com.hydrokarbs.engine.event.MatchPhaseInstanceEvent):void
+com.hydrokarbs.engine.event.MatchPhaseInstanceEventPort#subscribe(java.lang.Class,int,java.util.function.Consumer):void
+com.hydrokarbs.engine.event.MatchPhaseInstanceEventPort#subscribe(java.lang.Class,java.util.function.Consumer):void
 com.hydrokarbs.engine.event.SessionEvent#occurredAtMillis():long
 com.hydrokarbs.engine.event.SessionEvent$MemberJoined#equals(java.lang.Object):boolean
 com.hydrokarbs.engine.event.SessionEvent$MemberJoined#hashCode():int
@@ -532,22 +527,22 @@ com.hydrokarbs.engine.event.SessionEvent$MemberReconnected#occurredAtMillis():lo
 com.hydrokarbs.engine.event.SessionEvent$MemberReconnected#of(com.hydrokarbs.engine.session.SessionId,java.util.UUID):com.hydrokarbs.engine.event.SessionEvent$MemberReconnected
 com.hydrokarbs.engine.event.SessionEvent$MemberReconnected#session():com.hydrokarbs.engine.session.SessionId
 com.hydrokarbs.engine.event.SessionEvent$MemberReconnected#toString():java.lang.String
-com.hydrokarbs.engine.event.SessionEvent$ModeSwitchCompleted#equals(java.lang.Object):boolean
-com.hydrokarbs.engine.event.SessionEvent$ModeSwitchCompleted#fromMode():java.lang.String
-com.hydrokarbs.engine.event.SessionEvent$ModeSwitchCompleted#hashCode():int
-com.hydrokarbs.engine.event.SessionEvent$ModeSwitchCompleted#occurredAtMillis():long
-com.hydrokarbs.engine.event.SessionEvent$ModeSwitchCompleted#of(com.hydrokarbs.engine.session.SessionId,java.lang.String,java.lang.String):com.hydrokarbs.engine.event.SessionEvent$ModeSwitchCompleted
-com.hydrokarbs.engine.event.SessionEvent$ModeSwitchCompleted#session():com.hydrokarbs.engine.session.SessionId
-com.hydrokarbs.engine.event.SessionEvent$ModeSwitchCompleted#toMode():java.lang.String
-com.hydrokarbs.engine.event.SessionEvent$ModeSwitchCompleted#toString():java.lang.String
-com.hydrokarbs.engine.event.SessionEvent$ModeSwitchStarted#equals(java.lang.Object):boolean
-com.hydrokarbs.engine.event.SessionEvent$ModeSwitchStarted#fromMode():java.lang.String
-com.hydrokarbs.engine.event.SessionEvent$ModeSwitchStarted#hashCode():int
-com.hydrokarbs.engine.event.SessionEvent$ModeSwitchStarted#occurredAtMillis():long
-com.hydrokarbs.engine.event.SessionEvent$ModeSwitchStarted#of(com.hydrokarbs.engine.session.SessionId,java.lang.String,java.lang.String):com.hydrokarbs.engine.event.SessionEvent$ModeSwitchStarted
-com.hydrokarbs.engine.event.SessionEvent$ModeSwitchStarted#session():com.hydrokarbs.engine.session.SessionId
-com.hydrokarbs.engine.event.SessionEvent$ModeSwitchStarted#toMode():java.lang.String
-com.hydrokarbs.engine.event.SessionEvent$ModeSwitchStarted#toString():java.lang.String
+com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchCompleted#equals(java.lang.Object):boolean
+com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchCompleted#fromPhase():java.lang.String
+com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchCompleted#hashCode():int
+com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchCompleted#occurredAtMillis():long
+com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchCompleted#of(com.hydrokarbs.engine.session.SessionId,java.lang.String,java.lang.String):com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchCompleted
+com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchCompleted#session():com.hydrokarbs.engine.session.SessionId
+com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchCompleted#toPhase():java.lang.String
+com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchCompleted#toString():java.lang.String
+com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchStarted#equals(java.lang.Object):boolean
+com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchStarted#fromPhase():java.lang.String
+com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchStarted#hashCode():int
+com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchStarted#occurredAtMillis():long
+com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchStarted#of(com.hydrokarbs.engine.session.SessionId,java.lang.String,java.lang.String):com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchStarted
+com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchStarted#session():com.hydrokarbs.engine.session.SessionId
+com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchStarted#toPhase():java.lang.String
+com.hydrokarbs.engine.event.SessionEvent$PhaseSwitchStarted#toString():java.lang.String
 com.hydrokarbs.engine.event.SessionEvent$SessionComponentQuarantined#componentId():java.lang.String
 com.hydrokarbs.engine.event.SessionEvent$SessionComponentQuarantined#equals(java.lang.Object):boolean
 com.hydrokarbs.engine.event.SessionEvent$SessionComponentQuarantined#hashCode():int
@@ -558,9 +553,8 @@ com.hydrokarbs.engine.event.SessionEvent$SessionComponentQuarantined#session():c
 com.hydrokarbs.engine.event.SessionEvent$SessionComponentQuarantined#toString():java.lang.String
 com.hydrokarbs.engine.event.SessionEvent$SessionCreated#equals(java.lang.Object):boolean
 com.hydrokarbs.engine.event.SessionEvent$SessionCreated#hashCode():int
-com.hydrokarbs.engine.event.SessionEvent$SessionCreated#initialModeId():java.lang.String
 com.hydrokarbs.engine.event.SessionEvent$SessionCreated#occurredAtMillis():long
-com.hydrokarbs.engine.event.SessionEvent$SessionCreated#of(com.hydrokarbs.engine.session.SessionId,java.lang.String):com.hydrokarbs.engine.event.SessionEvent$SessionCreated
+com.hydrokarbs.engine.event.SessionEvent$SessionCreated#of(com.hydrokarbs.engine.session.SessionId):com.hydrokarbs.engine.event.SessionEvent$SessionCreated
 com.hydrokarbs.engine.event.SessionEvent$SessionCreated#session():com.hydrokarbs.engine.session.SessionId
 com.hydrokarbs.engine.event.SessionEvent$SessionCreated#toString():java.lang.String
 com.hydrokarbs.engine.event.SessionEvent$SessionDissolved#equals(java.lang.Object):boolean
@@ -576,48 +570,48 @@ com.hydrokarbs.engine.event.SessionEventBus#publish(com.hydrokarbs.engine.event.
 com.hydrokarbs.engine.event.SessionEventBus#setMirror(java.util.function.Consumer):void
 com.hydrokarbs.engine.event.SessionEventBus#subscribe(java.lang.Class,int,java.util.function.Consumer):com.hydrokarbs.engine.event.SessionEventBus$Subscription
 com.hydrokarbs.engine.event.SessionEventBus#subscribe(java.lang.Class,java.util.function.Consumer):com.hydrokarbs.engine.event.SessionEventBus$Subscription
-com.hydrokarbs.engine.instance.MatchModeInstanceView#component(java.lang.Class):com.hydrokarbs.engine.component.MatchModeComponent
-com.hydrokarbs.engine.instance.MatchModeInstanceView#map():com.hydrokarbs.map.MapDefinition
-com.hydrokarbs.engine.instance.MatchModeInstanceView#session():com.hydrokarbs.engine.port.SessionView
-com.hydrokarbs.engine.instance.MatchModeInstanceView#tick():long
+com.hydrokarbs.engine.instance.MatchPhaseInstanceView#component(java.lang.Class):com.hydrokarbs.engine.component.MatchPhaseComponent
+com.hydrokarbs.engine.instance.MatchPhaseInstanceView#map():com.hydrokarbs.map.MapDefinition
+com.hydrokarbs.engine.instance.MatchPhaseInstanceView#session():com.hydrokarbs.engine.port.SessionView
+com.hydrokarbs.engine.instance.MatchPhaseInstanceView#tick():long
 com.hydrokarbs.engine.instance.Participant#state():com.hydrokarbs.engine.instance.Participant$ParticipantState
 com.hydrokarbs.engine.instance.Participant#uuid():java.util.UUID
-com.hydrokarbs.engine.mode.MatchMode#components():java.util.Map
-com.hydrokarbs.engine.mode.MatchMode#createInstance(com.hydrokarbs.engine.session.Session,com.hydrokarbs.map.MapDefinition,com.hydrokarbs.engine.port.WorldHandle,com.hydrokarbs.engine.session.Handoff,com.hydrokarbs.engine.port.EngineServices):com.hydrokarbs.engine.instance.MatchModeInstance
-com.hydrokarbs.engine.mode.MatchMode#description():java.util.List
-com.hydrokarbs.engine.mode.MatchMode#displayName():net.kyori.adventure.text.Component
-com.hydrokarbs.engine.mode.MatchMode#icon():org.bukkit.Material
-com.hydrokarbs.engine.mode.MatchMode#id():java.lang.String
-com.hydrokarbs.engine.mode.MatchMode#mapTags():java.util.Set
-com.hydrokarbs.engine.mode.MatchMode#meta():com.hydrokarbs.engine.AttributeBag
-com.hydrokarbs.engine.mode.MatchMode#verifyDependencies():void
-com.hydrokarbs.engine.mode.MatchMode$Builder#addComponent(java.lang.String,com.hydrokarbs.engine.component.MatchModeComponent$Specification):com.hydrokarbs.engine.mode.MatchMode$Builder
-com.hydrokarbs.engine.mode.MatchMode$Builder#build():com.hydrokarbs.engine.mode.MatchMode
-com.hydrokarbs.engine.mode.MatchMode$Builder#description(java.util.List):com.hydrokarbs.engine.mode.MatchMode$Builder
-com.hydrokarbs.engine.mode.MatchMode$Builder#displayName(net.kyori.adventure.text.Component):com.hydrokarbs.engine.mode.MatchMode$Builder
-com.hydrokarbs.engine.mode.MatchMode$Builder#icon(org.bukkit.Material):com.hydrokarbs.engine.mode.MatchMode$Builder
-com.hydrokarbs.engine.mode.MatchMode$Builder#mapTags(java.util.Set):com.hydrokarbs.engine.mode.MatchMode$Builder
-com.hydrokarbs.engine.mode.MatchMode$Builder#metadata(com.hydrokarbs.engine.AttributeBag):com.hydrokarbs.engine.mode.MatchMode$Builder
-com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#descriptorType():java.lang.Class
-com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#equals(java.lang.Object):boolean
-com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#factory():com.hydrokarbs.engine.component.MatchModeComponent$Factory
-com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#hashCode():int
-com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#mapCheck():java.util.function.Function
-com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#optionalTypes():java.util.List
-com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#providedType():java.lang.Class
-com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#requiredTypes():java.util.List
-com.hydrokarbs.engine.mode.MatchMode$ComponentEntry#toString():java.lang.String
-com.hydrokarbs.engine.mode.MatchModeMetadata#DEFAULT_MAX:int
-com.hydrokarbs.engine.mode.MatchModeMetadata#DEFAULT_MIN:int
-com.hydrokarbs.engine.mode.MatchModeMetadata#MAX_PARTICIPANTS:com.hydrokarbs.engine.AttributeBag$Key
-com.hydrokarbs.engine.mode.MatchModeMetadata#MIN_PARTICIPANTS:com.hydrokarbs.engine.AttributeBag$Key
-com.hydrokarbs.engine.mode.MatchModeMetadata#RECORDS_HISTORY:com.hydrokarbs.engine.AttributeBag$Key
-com.hydrokarbs.engine.mode.MatchModeMetadata#addTo(com.hydrokarbs.engine.AttributeBag$Builder,boolean,int,int):com.hydrokarbs.engine.AttributeBag$Builder
-com.hydrokarbs.engine.mode.MatchModeMetadata#maxParticipants(com.hydrokarbs.engine.AttributeBag):int
-com.hydrokarbs.engine.mode.MatchModeMetadata#minParticipants(com.hydrokarbs.engine.AttributeBag):int
-com.hydrokarbs.engine.mode.MatchModeMetadata#recordsHistory(com.hydrokarbs.engine.AttributeBag):boolean
-com.hydrokarbs.engine.mode.MatchModeProvider#build():com.hydrokarbs.engine.mode.MatchMode
-com.hydrokarbs.engine.mode.MatchModeProvider#id():java.lang.String
+com.hydrokarbs.engine.phase.MatchPhase#components():java.util.Map
+com.hydrokarbs.engine.phase.MatchPhase#createInstance(com.hydrokarbs.engine.session.Session,com.hydrokarbs.map.MapDefinition,com.hydrokarbs.engine.port.WorldHandle,com.hydrokarbs.engine.session.Handoff,com.hydrokarbs.engine.port.EngineServices):com.hydrokarbs.engine.instance.MatchPhaseInstance
+com.hydrokarbs.engine.phase.MatchPhase#description():java.util.List
+com.hydrokarbs.engine.phase.MatchPhase#displayName():net.kyori.adventure.text.Component
+com.hydrokarbs.engine.phase.MatchPhase#icon():org.bukkit.Material
+com.hydrokarbs.engine.phase.MatchPhase#id():java.lang.String
+com.hydrokarbs.engine.phase.MatchPhase#mapTags():java.util.Set
+com.hydrokarbs.engine.phase.MatchPhase#matchesMapTags(com.hydrokarbs.map.MapDefinition):boolean
+com.hydrokarbs.engine.phase.MatchPhase#meta():com.hydrokarbs.engine.AttributeBag
+com.hydrokarbs.engine.phase.MatchPhase#verifyDependencies():void
+com.hydrokarbs.engine.phase.MatchPhase$Builder#addComponent(java.lang.String,com.hydrokarbs.engine.component.MatchPhaseComponent$Specification):com.hydrokarbs.engine.phase.MatchPhase$Builder
+com.hydrokarbs.engine.phase.MatchPhase$Builder#build():com.hydrokarbs.engine.phase.MatchPhase
+com.hydrokarbs.engine.phase.MatchPhase$Builder#description(java.util.List):com.hydrokarbs.engine.phase.MatchPhase$Builder
+com.hydrokarbs.engine.phase.MatchPhase$Builder#displayName(net.kyori.adventure.text.Component):com.hydrokarbs.engine.phase.MatchPhase$Builder
+com.hydrokarbs.engine.phase.MatchPhase$Builder#icon(org.bukkit.Material):com.hydrokarbs.engine.phase.MatchPhase$Builder
+com.hydrokarbs.engine.phase.MatchPhase$Builder#mapTags(java.util.Set):com.hydrokarbs.engine.phase.MatchPhase$Builder
+com.hydrokarbs.engine.phase.MatchPhase$Builder#metadata(com.hydrokarbs.engine.AttributeBag):com.hydrokarbs.engine.phase.MatchPhase$Builder
+com.hydrokarbs.engine.phase.MatchPhase$ComponentEntry#descriptorType():java.lang.Class
+com.hydrokarbs.engine.phase.MatchPhase$ComponentEntry#equals(java.lang.Object):boolean
+com.hydrokarbs.engine.phase.MatchPhase$ComponentEntry#factory():com.hydrokarbs.engine.component.MatchPhaseComponent$Factory
+com.hydrokarbs.engine.phase.MatchPhase$ComponentEntry#hashCode():int
+com.hydrokarbs.engine.phase.MatchPhase$ComponentEntry#mapCheck():java.util.function.Function
+com.hydrokarbs.engine.phase.MatchPhase$ComponentEntry#optionalTypes():java.util.List
+com.hydrokarbs.engine.phase.MatchPhase$ComponentEntry#providedType():java.lang.Class
+com.hydrokarbs.engine.phase.MatchPhase$ComponentEntry#requiredTypes():java.util.List
+com.hydrokarbs.engine.phase.MatchPhase$ComponentEntry#toString():java.lang.String
+com.hydrokarbs.engine.phase.MatchPhaseMetadata#DEFAULT_MAX:int
+com.hydrokarbs.engine.phase.MatchPhaseMetadata#DEFAULT_MIN:int
+com.hydrokarbs.engine.phase.MatchPhaseMetadata#MAX_PARTICIPANTS:com.hydrokarbs.engine.AttributeBag$Key
+com.hydrokarbs.engine.phase.MatchPhaseMetadata#MIN_PARTICIPANTS:com.hydrokarbs.engine.AttributeBag$Key
+com.hydrokarbs.engine.phase.MatchPhaseMetadata#RECORDS_HISTORY:com.hydrokarbs.engine.AttributeBag$Key
+com.hydrokarbs.engine.phase.MatchPhaseMetadata#addTo(com.hydrokarbs.engine.AttributeBag$Builder,boolean,int,int):com.hydrokarbs.engine.AttributeBag$Builder
+com.hydrokarbs.engine.phase.MatchPhaseMetadata#maxParticipants(com.hydrokarbs.engine.AttributeBag):int
+com.hydrokarbs.engine.phase.MatchPhaseMetadata#minParticipants(com.hydrokarbs.engine.AttributeBag):int
+com.hydrokarbs.engine.phase.MatchPhaseMetadata#recordsHistory(com.hydrokarbs.engine.AttributeBag):boolean
+com.hydrokarbs.engine.phase.MatchPhaseProvider#build():com.hydrokarbs.engine.phase.MatchPhase
 com.hydrokarbs.engine.port.JoinAdmission#admit(java.util.UUID,com.hydrokarbs.engine.port.JoinContext):com.hydrokarbs.engine.port.JoinDecision
 com.hydrokarbs.engine.port.JoinContext#equals(java.lang.Object):boolean
 com.hydrokarbs.engine.port.JoinContext#hashCode():int
@@ -633,29 +627,28 @@ com.hydrokarbs.engine.port.JoinDecision$Kind#ADMIT:com.hydrokarbs.engine.port.Jo
 com.hydrokarbs.engine.port.JoinDecision$Kind#REJECT:com.hydrokarbs.engine.port.JoinDecision$Kind
 com.hydrokarbs.engine.port.JoinDecision$Kind#valueOf(java.lang.String):com.hydrokarbs.engine.port.JoinDecision$Kind
 com.hydrokarbs.engine.port.JoinDecision$Kind#values():[Lcom.hydrokarbs.engine.port.JoinDecision$Kind;
-com.hydrokarbs.engine.port.MatchModeInstanceAccess#component(java.lang.Class):com.hydrokarbs.engine.component.MatchModeComponent
-com.hydrokarbs.engine.port.MatchModeInstanceAccess#components(java.lang.Class):java.util.List
-com.hydrokarbs.engine.port.MatchModeInstanceAccess#id():com.hydrokarbs.engine.instance.MatchModeInstanceId
-com.hydrokarbs.engine.port.MatchModeInstanceAccess#modeId():java.lang.String
-com.hydrokarbs.engine.port.MatchModeInstanceAccess#modeInfo():com.hydrokarbs.engine.port.MatchModeInfoPort
-com.hydrokarbs.engine.port.MatchModeInstanceAccess#participants():java.util.List
-com.hydrokarbs.engine.port.MatchModeInstanceAccess#tick():long
-com.hydrokarbs.engine.port.MatchModeInstancePort#end(com.hydrokarbs.engine.session.EndResult):void
-com.hydrokarbs.engine.port.MatchModeInstancePort#events():com.hydrokarbs.engine.event.MatchModeInstanceEventPort
-com.hydrokarbs.engine.port.MatchModeInstancePort#handoff():com.hydrokarbs.engine.session.HandoffView
-com.hydrokarbs.engine.port.MatchModeInstancePort#later(int,java.lang.Runnable):void
-com.hydrokarbs.engine.port.MatchModeInstancePort#map():com.hydrokarbs.map.MapDefinition
-com.hydrokarbs.engine.port.MatchModeInstancePort#participant(java.util.UUID):java.util.Optional
-com.hydrokarbs.engine.port.MatchModeInstancePort#participants():java.util.List
-com.hydrokarbs.engine.port.MatchModeInstancePort#session():com.hydrokarbs.engine.port.SessionView
-com.hydrokarbs.engine.port.MatchModeInstancePort#switchTo(com.hydrokarbs.engine.session.MatchModeSelection,com.hydrokarbs.engine.session.Handoff):void
-com.hydrokarbs.engine.port.MatchModeInstancePort#tick():long
-com.hydrokarbs.engine.port.MatchModeInstanceServices#components():com.hydrokarbs.engine.port.ComponentLookupPort
-com.hydrokarbs.engine.port.MatchModeInstanceServices#equals(java.lang.Object):boolean
-com.hydrokarbs.engine.port.MatchModeInstanceServices#hashCode():int
-com.hydrokarbs.engine.port.MatchModeInstanceServices#modeInfo():com.hydrokarbs.engine.port.MatchModeInfoPort
-com.hydrokarbs.engine.port.MatchModeInstanceServices#self():com.hydrokarbs.engine.port.MatchModeInstancePort
-com.hydrokarbs.engine.port.MatchModeInstanceServices#toString():java.lang.String
+com.hydrokarbs.engine.port.MatchPhaseInstanceAccess#component(java.lang.Class):com.hydrokarbs.engine.component.MatchPhaseComponent
+com.hydrokarbs.engine.port.MatchPhaseInstanceAccess#components(java.lang.Class):java.util.List
+com.hydrokarbs.engine.port.MatchPhaseInstanceAccess#id():com.hydrokarbs.engine.instance.MatchPhaseInstanceId
+com.hydrokarbs.engine.port.MatchPhaseInstanceAccess#phaseId():java.lang.String
+com.hydrokarbs.engine.port.MatchPhaseInstanceAccess#phaseInfo():com.hydrokarbs.engine.port.PhaseInfoPort
+com.hydrokarbs.engine.port.MatchPhaseInstanceAccess#participants():java.util.List
+com.hydrokarbs.engine.port.MatchPhaseInstanceAccess#tick():long
+com.hydrokarbs.engine.port.MatchPhaseInstancePort#end(com.hydrokarbs.engine.session.EndResult):void
+com.hydrokarbs.engine.port.MatchPhaseInstancePort#events():com.hydrokarbs.engine.event.MatchPhaseInstanceEventPort
+com.hydrokarbs.engine.port.MatchPhaseInstancePort#handoff():com.hydrokarbs.engine.session.HandoffView
+com.hydrokarbs.engine.port.MatchPhaseInstancePort#later(int,java.lang.Runnable):void
+com.hydrokarbs.engine.port.MatchPhaseInstancePort#map():com.hydrokarbs.map.MapDefinition
+com.hydrokarbs.engine.port.MatchPhaseInstancePort#participant(java.util.UUID):java.util.Optional
+com.hydrokarbs.engine.port.MatchPhaseInstancePort#participants():java.util.List
+com.hydrokarbs.engine.port.MatchPhaseInstancePort#session():com.hydrokarbs.engine.port.SessionView
+com.hydrokarbs.engine.port.MatchPhaseInstancePort#tick():long
+com.hydrokarbs.engine.port.MatchPhaseInstanceServices#components():com.hydrokarbs.engine.port.ComponentLookupPort
+com.hydrokarbs.engine.port.MatchPhaseInstanceServices#equals(java.lang.Object):boolean
+com.hydrokarbs.engine.port.MatchPhaseInstanceServices#hashCode():int
+com.hydrokarbs.engine.port.MatchPhaseInstanceServices#phaseInfo():com.hydrokarbs.engine.port.PhaseInfoPort
+com.hydrokarbs.engine.port.MatchPhaseInstanceServices#self():com.hydrokarbs.engine.port.MatchPhaseInstancePort
+com.hydrokarbs.engine.port.MatchPhaseInstanceServices#toString():java.lang.String
 com.hydrokarbs.engine.port.SessionEventPort#publish(com.hydrokarbs.engine.event.SessionEvent):void
 com.hydrokarbs.engine.port.SessionEventPort#subscribe(java.lang.Class,int,java.util.function.Consumer):java.lang.AutoCloseable
 com.hydrokarbs.engine.port.SessionEventPort#subscribe(java.lang.Class,java.util.function.Consumer):java.lang.AutoCloseable
@@ -665,7 +658,7 @@ com.hydrokarbs.engine.port.SessionPort#id():com.hydrokarbs.engine.session.Sessio
 com.hydrokarbs.engine.port.SessionPort#later(int,java.lang.Runnable):void
 com.hydrokarbs.engine.port.SessionPort#members():java.util.List
 com.hydrokarbs.engine.port.SessionPort#requestDissolve(com.hydrokarbs.engine.session.DissolveReason):void
-com.hydrokarbs.engine.port.SessionPort#requestSwitch(com.hydrokarbs.engine.session.MatchModeSelection,com.hydrokarbs.engine.session.Handoff):void
+com.hydrokarbs.engine.port.SessionPort#requestSwitch(com.hydrokarbs.engine.session.MatchPhaseSelection,com.hydrokarbs.engine.session.Handoff):void
 com.hydrokarbs.engine.port.SessionPort#tick():long
 com.hydrokarbs.engine.port.SessionServices#components():com.hydrokarbs.engine.port.SessionComponentLookupPort
 com.hydrokarbs.engine.port.SessionServices#equals(java.lang.Object):boolean
@@ -717,20 +710,19 @@ com.hydrokarbs.engine.session.LeaveReason#KICK:com.hydrokarbs.engine.session.Lea
 com.hydrokarbs.engine.session.LeaveReason#QUIT:com.hydrokarbs.engine.session.LeaveReason
 com.hydrokarbs.engine.session.LeaveReason#valueOf(java.lang.String):com.hydrokarbs.engine.session.LeaveReason
 com.hydrokarbs.engine.session.LeaveReason#values():[Lcom.hydrokarbs.engine.session.LeaveReason;
-com.hydrokarbs.engine.session.MatchModeSelection#equals(java.lang.Object):boolean
-com.hydrokarbs.engine.session.MatchModeSelection#force():boolean
-com.hydrokarbs.engine.session.MatchModeSelection#hashCode():int
-com.hydrokarbs.engine.session.MatchModeSelection#mapId():java.util.Optional
-com.hydrokarbs.engine.session.MatchModeSelection#modeId():java.lang.String
-com.hydrokarbs.engine.session.MatchModeSelection#of(java.lang.String):com.hydrokarbs.engine.session.MatchModeSelection
-com.hydrokarbs.engine.session.MatchModeSelection#toString():java.lang.String
+com.hydrokarbs.engine.session.MatchPhaseSelection#equals(java.lang.Object):boolean
+com.hydrokarbs.engine.session.MatchPhaseSelection#force():boolean
+com.hydrokarbs.engine.session.MatchPhaseSelection#hashCode():int
+com.hydrokarbs.engine.session.MatchPhaseSelection#mapId():java.util.Optional
+com.hydrokarbs.engine.session.MatchPhaseSelection#of(com.hydrokarbs.engine.phase.MatchPhaseProvider):com.hydrokarbs.engine.session.MatchPhaseSelection
+com.hydrokarbs.engine.session.MatchPhaseSelection#provider():com.hydrokarbs.engine.phase.MatchPhaseProvider
+com.hydrokarbs.engine.session.MatchPhaseSelection#toString():java.lang.String
 com.hydrokarbs.engine.session.SessionId#equals(java.lang.Object):boolean
 com.hydrokarbs.engine.session.SessionId#hashCode():int
 com.hydrokarbs.engine.session.SessionId#shortCode():java.lang.String
 com.hydrokarbs.engine.session.SessionId#toString():java.lang.String
 com.hydrokarbs.engine.session.SessionId#value():java.lang.String
-com.hydrokarbs.engine.session.SwitchResult$Reason#MODE_NOT_FOUND:com.hydrokarbs.engine.session.SwitchResult$Reason
-com.hydrokarbs.engine.session.SwitchResult$Reason#REJECTED_BY_TARGET_MODE:com.hydrokarbs.engine.session.SwitchResult$Reason
+com.hydrokarbs.engine.session.SwitchResult$Reason#REJECTED_BY_TARGET_PHASE:com.hydrokarbs.engine.session.SwitchResult$Reason
 com.hydrokarbs.engine.session.SwitchResult$Reason#SWITCH_IN_PROGRESS:com.hydrokarbs.engine.session.SwitchResult$Reason
 com.hydrokarbs.engine.session.SwitchResult$Reason#valueOf(java.lang.String):com.hydrokarbs.engine.session.SwitchResult$Reason
 com.hydrokarbs.engine.session.SwitchResult$Reason#values():[Lcom.hydrokarbs.engine.session.SwitchResult$Reason;
@@ -741,15 +733,15 @@ com.hydrokarbs.engine.session.SwitchResult$Rejected#hashCode():int
 com.hydrokarbs.engine.session.SwitchResult$Rejected#toString():java.lang.String
 com.hydrokarbs.engine.session.SwitchResult$Succeeded#cause():com.hydrokarbs.engine.session.EndResult
 com.hydrokarbs.engine.session.SwitchResult$Succeeded#equals(java.lang.Object):boolean
-com.hydrokarbs.engine.session.SwitchResult$Succeeded#fromMode():java.lang.String
+com.hydrokarbs.engine.session.SwitchResult$Succeeded#fromPhase():java.lang.String
 com.hydrokarbs.engine.session.SwitchResult$Succeeded#hashCode():int
 com.hydrokarbs.engine.session.SwitchResult$Succeeded#session():com.hydrokarbs.engine.session.SessionId
-com.hydrokarbs.engine.session.SwitchResult$Succeeded#toMode():java.lang.String
+com.hydrokarbs.engine.session.SwitchResult$Succeeded#toPhase():java.lang.String
 com.hydrokarbs.engine.session.SwitchResult$Succeeded#toString():java.lang.String
 com.hydrokarbs.engine.session.TransitionIntent#equals(java.lang.Object):boolean
 com.hydrokarbs.engine.session.TransitionIntent#hashCode():int
 com.hydrokarbs.engine.session.TransitionIntent#payload():com.hydrokarbs.engine.session.Handoff
-com.hydrokarbs.engine.session.TransitionIntent#target():com.hydrokarbs.engine.session.MatchModeSelection
+com.hydrokarbs.engine.session.TransitionIntent#target():com.hydrokarbs.engine.session.MatchPhaseSelection
 com.hydrokarbs.engine.session.TransitionIntent#toString():java.lang.String
 com.hydrokarbs.map.MapDefinition#TAGS:com.hydrokarbs.engine.AttributeBag$Key
 com.hydrokarbs.map.MapDefinition#equals(java.lang.Object):boolean

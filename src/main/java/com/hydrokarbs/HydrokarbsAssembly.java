@@ -30,7 +30,6 @@ import com.hydrokarbs.command.SessionCommand;
 import com.hydrokarbs.engine.EngineTicker;
 import com.hydrokarbs.engine.component.SessionComponentContributionRegistry;
 import com.hydrokarbs.engine.event.SessionEventBus;
-import com.hydrokarbs.engine.mode.MatchModeRegistry;
 import com.hydrokarbs.engine.port.ConfigView;
 import com.hydrokarbs.engine.port.EngineServices;
 import com.hydrokarbs.engine.port.PlatformPort;
@@ -42,6 +41,7 @@ import com.hydrokarbs.engine.session.SessionService;
 import com.hydrokarbs.engine.session.SessionServiceImpl;
 import com.hydrokarbs.listener.ProviderUnloadListener;
 import com.hydrokarbs.listener.SessionIngestListener;
+import com.hydrokarbs.phase.empty.EmptyMatchPhaseFactory;
 import com.hydrokarbs.service.GlobalBoard;
 import com.hydrokarbs.service.GlobalLedger;
 import com.hydrokarbs.util.Threads;
@@ -74,7 +74,8 @@ public final class HydrokarbsAssembly {
     public static Context assemble(JavaPlugin plugin) {
         Threads.init(plugin);                                  // ① 平台回程口(既有)
 
-        // ── 配置与模式注册(装载时序不变式:saveDefaults 先行 → loadAll → discover)──
+        // ── 配置装载(时序不变式:saveDefaults 先行 → loadAll;★v1.18/36 号:
+        //    模式注册块整体退场——模式工厂由建会话/切换方直传,无发现/注册步)──
         var dataDir = plugin.getDataFolder().toPath();
         var configRepository = new ConfigRepository(dataDir,
                 ConfigRepository.DefaultResourceSource.of(plugin));
@@ -84,8 +85,6 @@ public final class HydrokarbsAssembly {
         } catch (IOException e) {
             throw new IllegalStateException("配置装载失败(数据目录不可写?): " + dataDir, e);
         }
-        var modeRegistry = new MatchModeRegistry();
-        modeRegistry.discover();                               // ④ 模式双发现(0 个模式属正常)
 
         ConfigView cfg = configRepository;                     // ⑥ 惰性只读配置面
 
@@ -102,13 +101,15 @@ public final class HydrokarbsAssembly {
         // ── 会话服务(平台触点全部收敛为注入函数) ──────────────────────────
         var sessionEvents = new SessionEventBus();             // ⑨ 服务订阅面汇聚点(D3 镜像目的地)
         var sessionSvc = new SessionServiceImpl.Builder()
-                .modes(modeRegistry)
                 .worlds(worldPort)
                 .maps(configRepository.maps())
                 .policy(sessionPolicy(cfg))
-                // 回退目标 = session.fallback-mode(★v1.13/31 号;空串/未注册 = 无效回退,
-                // 回退需求时 SEVERE + 强制解散)
-                .fallbackModeId(cfg.get("session.fallback-mode", ""))
+                // 回退位 = session.fallback-enabled(★v1.18/36 号,ADR-0024):true =
+                // 出厂 limbo 回退占位(装配直引的出厂工厂,无提供方归属,第三方无
+                // 摘除口);false = 显式 null,无回退、结束即散(31 号「空串先行即散」
+                // 语义等价承接;老配置残留 fallback-mode 键不读不炸)
+                .fallbackPhase(cfg.get("session.fallback-enabled", true)
+                        ? new EmptyMatchPhaseFactory() : null)
                 .engineServices(new EngineServices(platformPort(plugin)))
                 .mainExecutor(Threads::runOnMain)              // future 拒绝完成点回主线程
                 .hubRelocator(hubRelocator())                  // 解散传送主城出生点(Bukkit 触点在此)
@@ -136,14 +137,13 @@ public final class HydrokarbsAssembly {
         // ⑬ Brigadier 命令树(新增命令 = 新类 + 本列表加一行)
         HydrokarbsCommand.register(plugin, List.of(new SessionCommand(sessionSvc)));
 
-        // ⑭ 公共 API 注册(ServicesManager,§7.2 表;★v1.7 冻结面 = 17 方法;
-        //    fallbackModeId 惰性读配置;回退模式经 SPI 注册,无提供方归属,第三方不可摘)
-        var hydrokarbsApi = new HydrokarbsApiImpl(sessionSvc, modeRegistry,
-                configRepository.maps(), sessionEvents, contributions,
-                Threads::runOnMain, () -> cfg.get("session.fallback-mode", ""));
+        // ⑭ 公共 API 注册(ServicesManager,§7.2 表;★v1.18/36 号冻结面 = 11 方法,
+        //    模式注册四法退场;无注册表/回退编排,api 侧只持会话/地图/贡献三委托)
+        var hydrokarbsApi = new HydrokarbsApiImpl(sessionSvc, configRepository.maps(),
+                sessionEvents, contributions, Threads::runOnMain);
         plugin.getServer().getServicesManager()
                 .register(HydrokarbsApi.class, hydrokarbsApi, plugin, ServicePriority.Normal);
-        // ⑭b 卸载兜底监听(★v1.2/★v1.6):按提供方摘模式/地图/贡献(模式摘除带回退编排)
+        // ⑭b 卸载兜底监听(★v1.2/★v1.6;★v1.18/36 号:模式摘除块退场):按提供方摘地图/贡献
         plugin.getServer().getPluginManager().registerEvents(
                 new ProviderUnloadListener(hydrokarbsApi), plugin);
 

@@ -4,7 +4,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-import com.hydrokarbs.engine.event.MatchModeInstanceEvent;
+import com.hydrokarbs.engine.event.MatchPhaseInstanceEvent;
 
 /**
  * 声明式规则:trigger/when/then 三段纯函数(06-共享组件 §6.1-#6)。
@@ -15,7 +15,7 @@ import com.hydrokarbs.engine.event.MatchModeInstanceEvent;
  * 结束只有 {@code end()} 一个口,切换由节拍器在结束后的下一拍代为发起(§3.5)。
  */
 public record Rule(String id,
-                   Predicate<MatchModeInstanceEvent> trigger,
+                   Predicate<MatchPhaseInstanceEvent> trigger,
                    Predicate<RuleContext> when,
                    Consumer<RuleContext> then) {
 

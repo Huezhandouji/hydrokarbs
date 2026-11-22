@@ -77,7 +77,7 @@ public final class SessionCommand implements Subcommand {
         sender.sendMessage(Component.text("存活会话 " + alive.size() + " 个:", NamedTextColor.AQUA));
         for (Session session : alive) {
             sender.sendMessage(Component.text("  " + session.id().value()
-                    + " → " + currentMode(session) + "(成员 " + session.roster().size() + ",状态 "
+                    + " → " + currentPhase(session) + "(成员 " + session.roster().size() + ",状态 "
                     + session.state() + ")", NamedTextColor.GRAY));
         }
         return com.mojang.brigadier.Command.SINGLE_SUCCESS;
@@ -93,7 +93,7 @@ public final class SessionCommand implements Subcommand {
         }
         Session session = target.get();
         sender.sendMessage(Component.text("会话 " + session.id().value() + "(状态 "
-                + session.state() + ",当前模式 " + currentMode(session) + ",成员 "
+                + session.state() + ",当前模式 " + currentPhase(session) + ",成员 "
                 + session.roster().all().size() + ")", NamedTextColor.AQUA));
         for (SessionMember member : session.roster().all()) {
             sender.sendMessage(Component.text("  " + member.uuid() + "("
@@ -128,9 +128,9 @@ public final class SessionCommand implements Subcommand {
     }
 
     /** 当前模式 id(无实例/切换中间态 → 「(无实例)」)。 */
-    private static String currentMode(Session session) {
+    private static String currentPhase(Session session) {
         return session.currentInstance()
-                .map(instance -> instance.modeId())
+                .map(instance -> instance.phaseId())
                 .orElse("(无实例)");
     }
 

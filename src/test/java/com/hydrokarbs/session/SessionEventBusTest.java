@@ -3,7 +3,6 @@ package com.hydrokarbs.session;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -32,12 +31,14 @@ class SessionEventBusTest {
 
     private static List<SessionEvent> eightEvents(UUID member) {
         return List.of(
-                SessionEvent.SessionCreated.of(ID, "mode-a"),
+                // ★v1.18/36号(ADR-0024):SessionCreated 载荷瘦身——initialPhaseId 分量随
+                // 工厂直传退场(SessionEventView 本就不携带),便捷工厂改单参。
+                SessionEvent.SessionCreated.of(ID),
                 SessionEvent.MemberJoined.of(ID, member),
                 SessionEvent.MemberLeft.of(ID, member, LeaveReason.QUIT),
                 SessionEvent.MemberReconnected.of(ID, member),
-                SessionEvent.ModeSwitchStarted.of(ID, "mode-a", "mode-b"),
-                SessionEvent.ModeSwitchCompleted.of(ID, "mode-a", "mode-b"),
+                SessionEvent.PhaseSwitchStarted.of(ID, "mode-a", "mode-b"),
+                SessionEvent.PhaseSwitchCompleted.of(ID, "mode-a", "mode-b"),
                 SessionEvent.SessionDissolved.of(ID, DissolveReason.ADMIN),
                 SessionEvent.SessionComponentQuarantined.of(ID, "probe-component", "update-boom"));
     }
@@ -73,8 +74,8 @@ class SessionEventBusTest {
         assertEquals(8, received.size());
         SessionEvent.SessionCreated created = assertInstanceOf(SessionEvent.SessionCreated.class, received.get(0));
         assertSame(ID, created.session());
-        assertNotNull(created.initialModeId(), "SessionCreated 携带 initialModeId");
-        assertEquals("mode-a", created.initialModeId());
+        // ★v1.18/36号:SessionCreated 只余会话 id + 时间戳载荷(initialPhaseId 分量已删,
+        // SessionEventView 快照族本就不携带,离线重录口径不变)。
 
         SessionEvent.MemberJoined joined = assertInstanceOf(SessionEvent.MemberJoined.class, received.get(1));
         assertEquals(member, joined.member());
@@ -87,14 +88,14 @@ class SessionEventBusTest {
                 assertInstanceOf(SessionEvent.MemberReconnected.class, received.get(3));
         assertEquals(member, reconnected.member());
 
-        SessionEvent.ModeSwitchStarted started = assertInstanceOf(SessionEvent.ModeSwitchStarted.class, received.get(4));
-        assertEquals("mode-a", started.fromMode(), "ModeSwitchStarted 携带 from");
-        assertEquals("mode-b", started.toMode(), "ModeSwitchStarted 携带 to");
+        SessionEvent.PhaseSwitchStarted started = assertInstanceOf(SessionEvent.PhaseSwitchStarted.class, received.get(4));
+        assertEquals("mode-a", started.fromPhase(), "PhaseSwitchStarted 携带 from");
+        assertEquals("mode-b", started.toPhase(), "PhaseSwitchStarted 携带 to");
 
-        SessionEvent.ModeSwitchCompleted completed =
-                assertInstanceOf(SessionEvent.ModeSwitchCompleted.class, received.get(5));
-        assertEquals("mode-a", completed.fromMode(), "ModeSwitchCompleted 携带 from");
-        assertEquals("mode-b", completed.toMode(), "ModeSwitchCompleted 携带 to");
+        SessionEvent.PhaseSwitchCompleted completed =
+                assertInstanceOf(SessionEvent.PhaseSwitchCompleted.class, received.get(5));
+        assertEquals("mode-a", completed.fromPhase(), "PhaseSwitchCompleted 携带 from");
+        assertEquals("mode-b", completed.toPhase(), "PhaseSwitchCompleted 携带 to");
 
         SessionEvent.SessionDissolved dissolved =
                 assertInstanceOf(SessionEvent.SessionDissolved.class, received.get(6));

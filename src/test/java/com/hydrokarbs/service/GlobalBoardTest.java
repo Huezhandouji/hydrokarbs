@@ -18,6 +18,8 @@ import com.hydrokarbs.engine.session.SessionId;
  *
  * <p>证明拉取式形态可离线验证:订阅三类生命周期事件维护「现存会话」视图 +
  * 查询口一律返回只读快照 + stop 后迟到事件不生效。零 Bukkit import。
+ * ★v1.18/36号(ADR-0024):SessionCreated 载荷瘦身——initialPhaseId 分量删除,
+ * 本测试创建事件构造同步重录(GlobalBoard 登记只消费会话 id,断言面零变化)。
  */
 class GlobalBoardTest {
 
@@ -32,46 +34,46 @@ class GlobalBoardTest {
     @Test
     void boardTracksLiveSessionsThroughLifecycleEvents() {
         board.start();
-        bus.publish(SessionEvent.SessionCreated.of(id("s1"), "alpha"));
-        bus.publish(SessionEvent.SessionCreated.of(id("s2"), "alpha"));
+        bus.publish(SessionEvent.SessionCreated.of(id("s1")));
+        bus.publish(SessionEvent.SessionCreated.of(id("s2")));
         assertEquals(java.util.Set.of(id("s1"), id("s2")), board.liveSessions());
 
-        bus.publish(SessionEvent.ModeSwitchCompleted.of(id("s1"), "alpha", "beta"));
-        assertEquals(Map.of(id("s1"), "beta", id("s2"), ""), board.currentModes(),
+        bus.publish(SessionEvent.PhaseSwitchCompleted.of(id("s1"), "alpha", "beta"));
+        assertEquals(Map.of(id("s1"), "beta", id("s2"), ""), board.currentPhases(),
                 "切换完成事件更新该会话的当前模式;未收到切换的会话保持空串");
 
         bus.publish(SessionEvent.SessionDissolved.of(id("s2"), DissolveReason.ADMIN));
         assertEquals(java.util.Set.of(id("s1")), board.liveSessions(), "解散除名");
-        assertEquals("beta", board.modeOf(id("s1")).orElseThrow());
-        assertTrue(board.modeOf(id("s2")).isEmpty(), "已解散会话的查询 → empty");
+        assertEquals("beta", board.phaseOf(id("s1")).orElseThrow());
+        assertTrue(board.phaseOf(id("s2")).isEmpty(), "已解散会话的查询 → empty");
     }
 
     /** 查询口只读快照:返回不可变拷贝,改动它不影响内部视图。 */
     @Test
     void viewIsReadonlySnapshotCopy() {
         board.start();
-        bus.publish(SessionEvent.SessionCreated.of(id("s1"), "alpha"));
-        Map<SessionId, String> view = board.currentModes();
+        bus.publish(SessionEvent.SessionCreated.of(id("s1")));
+        Map<SessionId, String> view = board.currentPhases();
         assertThrows(UnsupportedOperationException.class,
                 () -> view.put(id("s9"), "rogue"),
-                "currentModes() 返回不可变快照拷贝");
+                "currentPhases() 返回不可变快照拷贝");
 
-        bus.publish(SessionEvent.ModeSwitchCompleted.of(id("s1"), "alpha", "beta"));
+        bus.publish(SessionEvent.PhaseSwitchCompleted.of(id("s1"), "alpha", "beta"));
         assertEquals("", view.get(id("s1")),
                 "外部持有的旧快照不受后续事件影响(现取快照语义)");
-        assertEquals("beta", board.currentModes().get(id("s1")));
+        assertEquals("beta", board.currentPhases().get(id("s1")));
     }
 
     /** stop 对称:清空视图,之后的迟到事件不再写入。 */
     @Test
     void stopClearsViewAndIgnoresLateEvents() {
         board.start();
-        bus.publish(SessionEvent.SessionCreated.of(id("s1"), "alpha"));
+        bus.publish(SessionEvent.SessionCreated.of(id("s1")));
         board.stop();
 
         assertTrue(board.liveSessions().isEmpty(), "stop 清空视图(与 start 对称)");
-        bus.publish(SessionEvent.SessionCreated.of(id("s2"), "alpha"));
-        bus.publish(SessionEvent.ModeSwitchCompleted.of(id("s2"), "alpha", "beta"));
+        bus.publish(SessionEvent.SessionCreated.of(id("s2")));
+        bus.publish(SessionEvent.PhaseSwitchCompleted.of(id("s2"), "alpha", "beta"));
         assertTrue(board.liveSessions().isEmpty(),
                 "stop 之后的迟到事件不得写入视图(注销哨兵)");
     }

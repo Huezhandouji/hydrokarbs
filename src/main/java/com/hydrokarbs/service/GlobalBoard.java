@@ -18,7 +18,7 @@ import com.hydrokarbs.engine.session.SessionId;
  * 查询口一律现取——每次返回新拷贝,内部视图不外露。
  *
  * <p>视图仅由订阅驱动:{@code SessionCreated} 登记、{@code SessionDissolved}
- * 除名、{@code ModeSwitchCompleted} 更新当前模式(深展示数据待只读实例面就绪
+ * 除名、{@code PhaseSwitchCompleted} 更新当前模式(深展示数据待只读实例面就绪
  * 后改现取快照,D5 通道②)。订阅回调经注销哨兵包裹:{@link #stop()} 之后
  * 总线里的迟到回调不再写入。
  *
@@ -30,7 +30,7 @@ public final class GlobalBoard implements ServiceLifecycle {
     private final SessionEventBus bus;
 
     /** 现存会话视图:会话 id → 当前模式 id(空串 = 已创建、尚未收到首个切换完成事件)。 */
-    private final Map<SessionId, String> currentModes = new LinkedHashMap<>();
+    private final Map<SessionId, String> currentPhases = new LinkedHashMap<>();
 
     /** 注销哨兵:false 后总线里的迟到回调一律跳过。 */
     private volatile boolean active;
@@ -45,17 +45,17 @@ public final class GlobalBoard implements ServiceLifecycle {
         active = true;
         bus.subscribe(SessionEvent.SessionCreated.class, event -> {
             if (active) {
-                currentModes.put(event.session(), "");
+                currentPhases.put(event.session(), "");
             }
         });
-        bus.subscribe(SessionEvent.ModeSwitchCompleted.class, event -> {
+        bus.subscribe(SessionEvent.PhaseSwitchCompleted.class, event -> {
             if (active) {
-                currentModes.put(event.session(), event.toMode());
+                currentPhases.put(event.session(), event.toPhase());
             }
         });
         bus.subscribe(SessionEvent.SessionDissolved.class, event -> {
             if (active) {
-                currentModes.remove(event.session());
+                currentPhases.remove(event.session());
             }
         });
     }
@@ -64,22 +64,22 @@ public final class GlobalBoard implements ServiceLifecycle {
     @Override
     public void stop() {
         active = false;
-        currentModes.clear();
+        currentPhases.clear();
     }
 
     /** 现存会话集合(现取快照,不可变)。 */
     public Set<SessionId> liveSessions() {
-        return Set.copyOf(currentModes.keySet());
+        return Set.copyOf(currentPhases.keySet());
     }
 
     /** 现存会话 → 当前模式 id(现取快照,不可变;调用方改它不影响内部视图)。 */
-    public Map<SessionId, String> currentModes() {
-        return Map.copyOf(currentModes);
+    public Map<SessionId, String> currentPhases() {
+        return Map.copyOf(currentPhases);
     }
 
     /** 单会话当前模式(尚未收到切换完成事件 → 空串;未知会话 → empty)。 */
-    public Optional<String> modeOf(SessionId session) {
-        String mode = currentModes.get(session);
-        return mode == null ? Optional.empty() : Optional.of(mode);
+    public Optional<String> phaseOf(SessionId session) {
+        String phase = currentPhases.get(session);
+        return phase == null ? Optional.empty() : Optional.of(phase);
     }
 }

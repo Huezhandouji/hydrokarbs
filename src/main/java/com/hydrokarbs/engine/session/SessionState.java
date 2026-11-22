@@ -6,7 +6,7 @@ package com.hydrokarbs.engine.session;
  *
  * <p>合法迁移(§3.1 状态机图、§3.2 阶段 B;迁移写点收敛在 Session 的包级方法):
  * RUNNING→ENDING(组件经 end() 端口请求,置位不立即切);RUNNING/ENDING→SWITCHING
- * (外部 switchMode 就绪后挂起,或节拍器在结束后下一 tick 驱动);SWITCHING→RUNNING
+ * (外部 switchPhase 就绪后挂起,或节拍器在结束后下一 tick 驱动);SWITCHING→RUNNING
  * (B 段 attach 成功,失败走三级回退);RUNNING/ENDING/SWITCHING→DISSOLVING(空场
  * 超时/管理命令/onDisable)。DISSOLVING 是终态无出边;ENDING 与 SWITCHING 是显式
  * 中间态(清场与切换由节拍器下一 tick 驱动,切换不发生在事件派发栈内)。

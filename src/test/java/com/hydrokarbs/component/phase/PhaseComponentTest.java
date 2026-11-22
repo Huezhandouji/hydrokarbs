@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 import com.hydrokarbs.engine.component.ComponentRegistry;
-import com.hydrokarbs.engine.port.MatchModeInstanceServices;
+import com.hydrokarbs.engine.port.MatchPhaseInstanceServices;
 import com.hydrokarbs.testkit.FakeSelfPort;
 
 /**
@@ -36,8 +36,8 @@ class PhaseComponentTest {
 
         Rig(List<PhaseSpec> phases, boolean loopOnFinish) {
             self.bus.subscribe(PhaseChanged.class, events::add);
-            MatchModeInstanceServices services =
-                    new MatchModeInstanceServices(self, new ComponentRegistry(), null);
+            MatchPhaseInstanceServices services =
+                    new MatchPhaseInstanceServices(self, new ComponentRegistry(), null);
             component = new PhaseComponent.Spec(phases, loopOnFinish).create("phases", services);
         }
 

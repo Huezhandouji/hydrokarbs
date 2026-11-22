@@ -8,9 +8,9 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
-import com.hydrokarbs.engine.component.MatchModeComponent;
+import com.hydrokarbs.engine.component.MatchPhaseComponent;
 import com.hydrokarbs.engine.instance.Participant;
-import com.hydrokarbs.engine.port.MatchModeInstanceServices;
+import com.hydrokarbs.engine.port.MatchPhaseInstanceServices;
 
 /**
  * 第三方私有组件:模式包内自建组件的基类纪律最小样例(§7.2「第三方组件」/§2.4)。
@@ -19,22 +19,22 @@ import com.hydrokarbs.engine.port.MatchModeInstanceServices;
  * 的实例(框架兜底,无需自包 try/catch);播报用 {@code Component.text} 固定文案,
  * 零 MiniMessage 注入面(§14.10)。
  */
-public final class TheirBannerComponent extends MatchModeComponent {
+public final class TheirBannerComponent extends MatchPhaseComponent {
 
     /** 装配描述符:泛型实参声明本组件类型,工厂 {@code create} 是唯一创建点(§2.4)。 */
-    public static final class Spec extends MatchModeComponent.Specification<TheirBannerComponent> {
+    public static final class Spec extends MatchPhaseComponent.Specification<TheirBannerComponent> {
 
         public Spec() {
             super("their_banner");
         }
 
         @Override
-        public TheirBannerComponent create(String id, MatchModeInstanceServices svc) {
+        public TheirBannerComponent create(String id, MatchPhaseInstanceServices svc) {
             return new TheirBannerComponent(id, svc);
         }
     }
 
-    private TheirBannerComponent(String id, MatchModeInstanceServices svc) {
+    private TheirBannerComponent(String id, MatchPhaseInstanceServices svc) {
         super(id, svc);
     }
 

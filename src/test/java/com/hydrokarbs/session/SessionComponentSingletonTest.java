@@ -11,6 +11,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import com.hydrokarbs.engine.phase.MatchPhaseProvider;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SessionSpec;
@@ -24,20 +25,24 @@ import com.hydrokarbs.testkit.SessionProbeComponent;
  */
 class SessionComponentSingletonTest {
 
+    /** 回退/初始模式工厂(★v1.18/36号,ADR-0024:建会话改工厂直传)。 */
+    private static final MatchPhaseProvider FB = SwitchHarness.provider(SwitchHarness.phase("fb", 0, 100));
+    private static final MatchPhaseProvider PROBE = SwitchHarness.provider(SwitchHarness.phase("probe-mode", 0, 100));
+
     /** 共享描述符常量(跨会话共享的只能是不可变声明——同一 Spec 实例)。 */
     private static final SessionProbeComponent.Spec SHARED_SPEC =
             SessionProbeComponent.spec(new ArrayList<>());
 
     private static SessionSpec specWith(String id, SessionProbeComponent.Spec componentSpec) {
-        return new SessionSpec(new SessionId(id), "probe-mode", List.of(), List.of(componentSpec));
+        // ★v1.18/36号:模式位改工厂直传(纯数据用例,占位工厂不驱动切换)。
+        return new SessionSpec(new SessionId(id), PROBE, List.of(), List.of(componentSpec));
     }
 
     @Test
     void sameSpecYieldsDistinctInstancesAcrossSessions() {
-        SwitchHarness harness = new SwitchHarness("fb", SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("probe-mode", 0, 100));
-        Session first = harness.createSession("s1", "probe-mode", List.of(SHARED_SPEC));
-        Session second = harness.createSession("s2", "probe-mode", List.of(SHARED_SPEC));
+        SwitchHarness harness = new SwitchHarness(FB);
+        Session first = harness.createSession("s1", PROBE, List.of(SHARED_SPEC));
+        Session second = harness.createSession("s2", PROBE, List.of(SHARED_SPEC));
 
         SessionProbeComponent inFirst = first.sessionComponents().get(SessionProbeComponent.class);
         SessionProbeComponent inSecond = second.sessionComponents().get(SessionProbeComponent.class);
@@ -51,9 +56,8 @@ class SessionComponentSingletonTest {
 
     @Test
     void queriesWithinSessionAlwaysReturnSameInstance() {
-        SwitchHarness harness = new SwitchHarness("fb", SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("probe-mode", 0, 100));
-        Session session = harness.createSession("s1", "probe-mode", List.of(SHARED_SPEC));
+        SwitchHarness harness = new SwitchHarness(FB);
+        Session session = harness.createSession("s1", PROBE, List.of(SHARED_SPEC));
 
         SessionProbeComponent byType = session.sessionComponents().get(SessionProbeComponent.class);
         SessionProbeComponent byTypeAgain = session.sessionComponents().get(SessionProbeComponent.class);
@@ -70,11 +74,10 @@ class SessionComponentSingletonTest {
 
     @Test
     void sessionsDoNotSeeEachOthersComponents() {
-        SwitchHarness harness = new SwitchHarness("fb", SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("probe-mode", 0, 100));
-        Session first = harness.createSession("s1", "probe-mode",
+        SwitchHarness harness = new SwitchHarness(FB);
+        Session first = harness.createSession("s1", PROBE,
                 List.of(SessionProbeComponent.spec(new ArrayList<>())));
-        Session second = harness.createSession("s2", "probe-mode");
+        Session second = harness.createSession("s2", PROBE);
 
         SessionProbeComponent inFirst = first.sessionComponents().get(SessionProbeComponent.class);
         assertNotNull(inFirst);
@@ -88,10 +91,9 @@ class SessionComponentSingletonTest {
 
     @Test
     void registryIsPerSessionNotProcessStatic() {
-        SwitchHarness harness = new SwitchHarness("fb", SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("probe-mode", 0, 100));
-        Session first = harness.createSession("s1", "probe-mode", List.of(SHARED_SPEC));
-        Session second = harness.createSession("s2", "probe-mode");
+        SwitchHarness harness = new SwitchHarness(FB);
+        Session first = harness.createSession("s1", PROBE, List.of(SHARED_SPEC));
+        Session second = harness.createSession("s2", PROBE);
 
         assertNotSame(first.sessionComponents(), second.sessionComponents(),
                 "注册表挂在 Session 上,每会话一份(不是进程级静态)");

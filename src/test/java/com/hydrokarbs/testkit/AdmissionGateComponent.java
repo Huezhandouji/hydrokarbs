@@ -4,31 +4,31 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 
-import com.hydrokarbs.engine.component.MatchModeComponent;
+import com.hydrokarbs.engine.component.MatchPhaseComponent;
 import com.hydrokarbs.engine.port.JoinAdmission;
 import com.hydrokarbs.engine.port.JoinContext;
 import com.hydrokarbs.engine.port.JoinDecision;
-import com.hydrokarbs.engine.port.MatchModeInstanceServices;
+import com.hydrokarbs.engine.port.MatchPhaseInstanceServices;
 
 /**
  * 入场裁决假组件(★v3.2 端口的测试件):实现 {@link JoinAdmission} 的实例组件,
  * 裁决由注入的函数产出(按上下文/玩家返回 ADMIT/REJECT)。
  * 用于验证两个触发点(初始摆放/运行中加入)的裁决链路。
  */
-public final class AdmissionGateComponent extends MatchModeComponent implements JoinAdmission {
+public final class AdmissionGateComponent extends MatchPhaseComponent implements JoinAdmission {
 
     private final Function<UUID, JoinDecision> policy;
     /** 最近一次收到的触发点(断言辅助)。 */
     private JoinContext.Trigger lastTrigger;
 
-    private AdmissionGateComponent(String id, MatchModeInstanceServices svc,
+    private AdmissionGateComponent(String id, MatchPhaseInstanceServices svc,
                                    Function<UUID, JoinDecision> policy) {
         super(id, svc);
         this.policy = policy;
     }
 
     /** 裁决描述符:policy 按玩家产出裁决。 */
-    public static final class Spec extends MatchModeComponent.Specification<AdmissionGateComponent> {
+    public static final class Spec extends MatchPhaseComponent.Specification<AdmissionGateComponent> {
 
         private final Function<UUID, JoinDecision> policy;
 
@@ -38,7 +38,7 @@ public final class AdmissionGateComponent extends MatchModeComponent implements 
         }
 
         @Override
-        public AdmissionGateComponent create(String id, MatchModeInstanceServices svc) {
+        public AdmissionGateComponent create(String id, MatchPhaseInstanceServices svc) {
             return new AdmissionGateComponent(id, svc, policy);
         }
     }

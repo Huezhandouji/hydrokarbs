@@ -41,7 +41,7 @@ import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SessionPolicy;
 import com.hydrokarbs.engine.session.SessionServiceImpl;
 import com.hydrokarbs.engine.session.SessionSpec;
-import com.hydrokarbs.engine.mode.MatchModeRegistry;
+import com.hydrokarbs.engine.phase.MatchPhaseProvider;
 import com.hydrokarbs.map.MapDefinition;
 import com.hydrokarbs.map.MapRegistry;
 import com.hydrokarbs.testkit.FakeWorldPort;
@@ -677,21 +677,21 @@ class WorldRefCountTest {
         MapRegistry maps = new MapRegistry();
         MapTestKit.registered(maps, declarations, "late_e2e", Set.of("common"));
         MapDefinition mapDef = maps.byId("late_e2e").orElseThrow();
-        MatchModeRegistry modes = new MatchModeRegistry();
-        modes.register(SwitchHarness.fixedProvider(SwitchHarness.mode("late_m", 0, 100)));
+        // ★v1.18/36号(ADR-0024):模式注册表与 Builder.phases 退场——初始模式改工厂
+        // 直传;回退传 null = 结束即散(原空串无效回退语义的等价物,31 号)。
+        MatchPhaseProvider lateM = SwitchHarness.provider(SwitchHarness.phase("late_m", 0, 100));
         SessionServiceImpl service = new SessionServiceImpl.Builder()
-                .modes(modes)
                 .worlds(rig.port)
                 .maps(maps)
                 .policy(SessionPolicy.defaults(SessionPolicy.Topology.ROTATION))
-                .fallbackModeId("")
+                .fallbackPhase(null)
                 .engineServices(new EngineServices(new OfflineAssembly.FakePlatform()))
                 .mainExecutor(Runnable::run)       // A6 完成回程直跑(离线纪律)
                 .build();
 
         // 建会话:首切发起 → acquire 在途(复制未完成,门闩关住)
         Session session = service.create(
-                new SessionSpec(new SessionId("late-e2e"), "late_m", List.of(), List.of()));
+                new SessionSpec(new SessionId("late-e2e"), lateM, List.of(), List.of()));
         Path dir = copies.resolve(mapDef.id() + "-" + session.id().shortCode());
 
         // 复制中途解散:计划作废 + 短码入已死集(此刻无存活条目、无已发放名册)

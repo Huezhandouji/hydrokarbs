@@ -19,12 +19,10 @@ import org.bukkit.World;
 import com.hydrokarbs.engine.AttributeBag;
 import com.hydrokarbs.engine.EngineTicker;
 import com.hydrokarbs.engine.event.SessionEvent;
-import com.hydrokarbs.engine.mode.MatchMode;
-import com.hydrokarbs.engine.mode.MatchModeMetadata;
-import com.hydrokarbs.engine.mode.MatchModeProvider;
-import com.hydrokarbs.engine.mode.MatchModeRegistry;
+import com.hydrokarbs.engine.phase.MatchPhase;
+import com.hydrokarbs.engine.phase.MatchPhaseMetadata;
+import com.hydrokarbs.engine.phase.MatchPhaseProvider;
 import com.hydrokarbs.engine.port.EngineServices;
-import com.hydrokarbs.engine.port.ModeLookup;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SessionPolicy;
@@ -38,8 +36,11 @@ import com.hydrokarbs.testkit.MapTestKit;
 import com.hydrokarbs.testkit.OfflineAssembly;
 
 /**
- * 切换链路离线装配(2.3 测试基座):真注册表(假 provider 包装预造模式)+ 真地图目录 +
- * 世界假件 + 真会话服务(主线程直通/传送函数记录)+ 真节拍器(不 start,直调驱动)。
+ * 切换链路离线装配(2.3 测试基座):真地图目录 + 世界假件 + 真会话服务(主线程直通/
+ * 传送函数记录)+ 真节拍器(不 start,直调驱动)。
+ * ★v1.18/36号(ADR-0024):模式注册机制整链退场——初始模式/切换目标/回退模式均以
+ * {@link MatchPhaseProvider} 工厂直传(模式 id 唯一来源 = build() 产出的聚合根自身);
+ * 回退工厂传 null = 结束即散(31 号空串先行即散语义的工厂形态等价物)。
  * 同包放置:会话服务的包级写口(挂起计划/状态迁移)在本包测试可直接观测。
  */
 final class SwitchHarness {
@@ -51,7 +52,6 @@ final class SwitchHarness {
     record WorldClear(World from, World to) {
     }
 
-    final MatchModeRegistry registry = new MatchModeRegistry();
     final MapRegistry maps;
     final FakeWorldPort worlds;
     final List<Collection<UUID>> relocations = new ArrayList<>();       // 解散传送记录
@@ -63,24 +63,19 @@ final class SwitchHarness {
     final SessionServiceImpl service;
     final EngineTicker ticker;
 
-    SwitchHarness(String fallbackModeId, MatchMode... modes) {
-        this(FakeWorldPort.immediate(), fallbackModeId, null, modes);
+    SwitchHarness(MatchPhaseProvider fallbackPhase) {
+        this(FakeWorldPort.immediate(), fallbackPhase);
     }
 
     /** 带自定义平台口的装配(2.6:会话侧 later 句柄登记/回收断言)。 */
     static SwitchHarness withPlatform(com.hydrokarbs.engine.port.PlatformPort platform,
-                                      String fallbackModeId, MatchMode... modes) {
-        return new SwitchHarness(FakeWorldPort.immediate(), fallbackModeId, null, platform, modes);
+                                      MatchPhaseProvider fallbackPhase) {
+        return new SwitchHarness(FakeWorldPort.immediate(), fallbackPhase, platform, null, false);
     }
 
     /** 自定义世界端口装配(A6 失败/超时注入)。 */
-    SwitchHarness(FakeWorldPort worlds, String fallbackModeId, MatchMode... modes) {
-        this(worlds, fallbackModeId, null, modes);
-    }
-
-    /** 带自定义模式查询口的装配(A5 依赖失败注入:lookup 返回坏模式)。 */
-    SwitchHarness(String fallbackModeId, ModeLookup lookupOverride, MatchMode... modes) {
-        this(FakeWorldPort.immediate(), fallbackModeId, lookupOverride, modes);
+    SwitchHarness(FakeWorldPort worlds, MatchPhaseProvider fallbackPhase) {
+        this(worlds, fallbackPhase, new OfflineAssembly.FakePlatform(), null, false);
     }
 
     /**
@@ -88,38 +83,25 @@ final class SwitchHarness {
      * seam 一份列表承载「清场 → 组件钩子 → release/discardSession」全序
      * (主线程直跑,顺序即真实调用序)。
      */
-    SwitchHarness(List<String> seam, String fallbackModeId, MatchMode... modes) {
-        this(FakeWorldPort.sticky(seam), fallbackModeId, null,
-                new OfflineAssembly.FakePlatform(), seam, false, modes);
+    SwitchHarness(List<String> seam, MatchPhaseProvider fallbackPhase) {
+        this(FakeWorldPort.sticky(seam), fallbackPhase,
+                new OfflineAssembly.FakePlatform(), seam, false);
     }
 
     /** ★v1.9(27 号)清场抛异常装配(失败不阻塞断言组专用):切换清场恒抛。 */
-    static SwitchHarness throwingWorldClear(String fallbackModeId, MatchMode... modes) {
-        return new SwitchHarness(FakeWorldPort.immediate(), fallbackModeId, null,
-                new OfflineAssembly.FakePlatform(), null, true, modes);
+    static SwitchHarness throwingWorldClear(MatchPhaseProvider fallbackPhase) {
+        return new SwitchHarness(FakeWorldPort.immediate(), fallbackPhase,
+                new OfflineAssembly.FakePlatform(), null, true);
     }
 
-    private SwitchHarness(FakeWorldPort worlds, String fallbackModeId, ModeLookup lookupOverride,
-                          MatchMode... modes) {
-        this(worlds, fallbackModeId, lookupOverride, new OfflineAssembly.FakePlatform(), modes);
-    }
-
-    private SwitchHarness(FakeWorldPort worlds, String fallbackModeId, ModeLookup lookupOverride,
-                          com.hydrokarbs.engine.port.PlatformPort platform, MatchMode... modes) {
-        this(worlds, fallbackModeId, lookupOverride, platform, null, false, modes);
-    }
-
-    private SwitchHarness(FakeWorldPort worlds, String fallbackModeId, ModeLookup lookupOverride,
+    private SwitchHarness(FakeWorldPort worlds, MatchPhaseProvider fallbackPhase,
                           com.hydrokarbs.engine.port.PlatformPort platform, List<String> seamOverride,
-                          boolean worldClearerThrows, MatchMode... modes) {
+                          boolean worldClearerThrows) {
         this.worlds = worlds;
         // ★v1.9(27 号):接缝时序表与假件共用一份(sticky 装配传入;非 sticky 装配本地
         // 新建,只承载清场记录、假件 release/discardSession 不录)——清场 lambda 与假件
         // release/discardSession 同写一份列表,主线程直跑下列表顺序即真实调用序。
         this.seamLog = seamOverride != null ? seamOverride : new ArrayList<>();
-        for (MatchMode mode : modes) {
-            registry.register(fixedProvider(mode));
-        }
         // 自理临时父目录 + 注册式地图 m1/m2(★文件式装载通道已删,造数走 MapTestKit 注册 fixture;
         // ★v1.8 无模板根——声明按路径直交)
         Path mapsDir = MapTestKit.newMapsDir();
@@ -153,11 +135,12 @@ final class SwitchHarness {
                     seamLog.add("worldClear");
                 };
         service = new SessionServiceImpl.Builder()
-                .modes(lookupOverride != null ? lookupOverride : registry)
                 .worlds(worlds)
                 .maps(maps)
                 .policy(SessionPolicy.defaults(SessionPolicy.Topology.ROTATION))
-                .fallbackModeId(fallbackModeId)
+                // ★v1.18/36号:回退 = 工厂直传;null 合法 = 无回退(结束即散,
+                // 31 号空串先行即散语义的等价物),未设与显式 null 同义。
+                .fallbackPhase(fallbackPhase)
                 .engineServices(new EngineServices(platform))
                 .mainExecutor(Runnable::run)
                 .hubRelocator(relocations::add)
@@ -173,15 +156,15 @@ final class SwitchHarness {
     }
 
     /** 建会话并推进到首切实例就位(两拍:发起 + 执行)。 */
-    Session createSession(String id, String initialModeId) {
-        return createSession(id, initialModeId, java.util.List.of());
+    Session createSession(String id, MatchPhaseProvider initialPhase) {
+        return createSession(id, initialPhase, java.util.List.of());
     }
 
     /** 带会话组件表的建会话(2.6:装配序 = 传入序 = 派发序)。 */
-    Session createSession(String id, String initialModeId,
+    Session createSession(String id, MatchPhaseProvider initialPhase,
                           List<com.hydrokarbs.engine.component.SessionComponent.Specification<?>> sessionComponents) {
         Session session = service.create(
-                new SessionSpec(new SessionId(id), initialModeId, List.of(), sessionComponents));
+                new SessionSpec(new SessionId(id), initialPhase, List.of(), sessionComponents));
         ticker.tickAll();
         ticker.tickAll();
         assertTrue(session.state() == SessionState.RUNNING || session.state() == SessionState.ENDING,
@@ -206,34 +189,24 @@ final class SwitchHarness {
         return events.stream().map(e -> e.getClass().getSimpleName()).collect(Collectors.toList());
     }
 
-    /** 固定模式假 provider(注册表双发现的桩:build 返回预造模式)。 */
-    static MatchModeProvider fixedProvider(MatchMode mode) {
-        return new MatchModeProvider() {
-            @Override
-            public String id() {
-                return mode.id();
-            }
-
-            @Override
-            public MatchMode build() {
-                return mode;
-            }
-        };
+    /** 固定模式假 provider(★v1.18/36号工厂直传便捷口:build 恒返同一预造模式)。 */
+    static MatchPhaseProvider provider(MatchPhase phase) {
+        return () -> phase;
     }
 
     // ── 模式便捷构造 ─────────────────────────────────────────────
 
     /** 空组件表模式(无显式去向的结束回落配置的回退模式,31 号)。 */
-    static MatchMode mode(String id, int min, int max) {
-        return mode(id, min, max, new LinkedHashMap<>());
+    static MatchPhase phase(String id, int min, int max) {
+        return phase(id, min, max, new LinkedHashMap<>());
     }
 
     /** 带组件表的模式(缺省去向分量已随 31 号退场,原带 transition 参重载删除)。 */
-    static MatchMode mode(String id, int min, int max,
-                          LinkedHashMap<String, com.hydrokarbs.engine.component.MatchModeComponent.Specification<?>> specs) {
-        MatchMode.Builder builder = new MatchMode.Builder(id)
+    static MatchPhase phase(String id, int min, int max,
+                          LinkedHashMap<String, com.hydrokarbs.engine.component.MatchPhaseComponent.Specification<?>> specs) {
+        MatchPhase.Builder builder = new MatchPhase.Builder(id)
                 .mapTags(TAG)
-                .metadata(MatchModeMetadata.addTo(new AttributeBag.Builder(), false, min, max).build());
+                .metadata(MatchPhaseMetadata.addTo(new AttributeBag.Builder(), false, min, max).build());
         specs.forEach(builder::addComponent);
         return builder.build();
     }

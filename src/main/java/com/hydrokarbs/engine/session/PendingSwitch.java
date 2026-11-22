@@ -3,7 +3,7 @@ package com.hydrokarbs.engine.session;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
-import com.hydrokarbs.engine.mode.MatchMode;
+import com.hydrokarbs.engine.phase.MatchPhase;
 import com.hydrokarbs.engine.port.WorldHandle;
 import com.hydrokarbs.map.MapDefinition;
 
@@ -24,7 +24,7 @@ final class PendingSwitch {
     final CompletableFuture<SwitchResult> future;
 
     /** 目标模式(A1 冻结)。 */
-    final MatchMode mode;
+    final MatchPhase phase;
 
     /** 目标地图(A3 冻结)。 */
     final MapDefinition map;
@@ -33,7 +33,7 @@ final class PendingSwitch {
     final Handoff payload;
 
     /** 目标选区(A 段裁决的输入快照)。 */
-    final MatchModeSelection selection;
+    final MatchPhaseSelection selection;
 
     /** 触发原因(外部调用 = nowhere;自动切换 = 结束请求原样透传)。 */
     final EndResult cause;
@@ -50,11 +50,11 @@ final class PendingSwitch {
     /** 是否被作废(会话解散/竞态失败;作废后 B 段不再执行)。 */
     volatile boolean aborted;
 
-    PendingSwitch(CompletableFuture<SwitchResult> future, MatchMode mode, MapDefinition map,
-                  Handoff payload, MatchModeSelection selection,
+    PendingSwitch(CompletableFuture<SwitchResult> future, MatchPhase phase, MapDefinition map,
+                  Handoff payload, MatchPhaseSelection selection,
                   EndResult cause, long initiatedAtTick) {
         this.future = future;
-        this.mode = mode;
+        this.phase = phase;
         this.map = map;
         this.payload = payload;
         this.selection = selection;
@@ -69,7 +69,7 @@ final class PendingSwitch {
 
     /** 诊断用目标描述。 */
     String describe() {
-        return mode.id() + Optional.ofNullable(selection.mapId().orElse(null))
+        return phase.id() + Optional.ofNullable(selection.mapId().orElse(null))
                 .map(id -> "@" + id).orElse("");
     }
 }

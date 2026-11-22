@@ -10,7 +10,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
- * 公共 API 冻结(★19;07 §7.2):反射冻结 15 方法集 + {@code SessionHandle} 5 法
+ * 公共 API 冻结(★19;07 §7.2):反射冻结 11 方法集 + {@code SessionHandle} 5 法
  * 镜像冻结集(★v1.15/33 号起双清单),归一为 {@code "name(参数类型列表):返回类型"}
  * 规范串集合与清单常量<b>全等</b>——任何删/改签名即红,「只增不改」。
  *
@@ -21,23 +21,24 @@ import org.junit.jupiter.api.Test;
  * <p>泛型实参经反射不可区分,由 {@code HydrokarbsApiImplTest} 补断言;战绩两方法
  * 随 ★v1.3/R1 悬置不在清单。各版本方法数沿革见 07 §7.2 与 22/24/25/26/31/33 号
  * 修正案;API_VERSION 常量与版本协商面已随 ★v1.14/32 号退场。★v1.15/33 号合法
- * 重录(ADR-0021):{@code switchMode(sessionId,…)}/{@code joinSession}/
+ * 重录(ADR-0021):{@code switchPhase(sessionId,…)}/{@code joinSession}/
  * {@code leaveSession} 三法迁 {@code SessionHandle}(3 行删);四法返回类型改
  * 句柄——{@code createSession} 行重录,{@code sessionOf/session/sessions} 泛型
  * 实参变化不显于归一化行(反射盲区,ImplTest 承载),行面不动。
+ * ★v1.18/36号合法重录(ADR-0024):模式注册机制整链退场——模式注册/摘除
+ * 与模式目录两查共四钉随注册面删除(15 法 → 11 法),
+ * 重录背书 = ADR-0024/36号修正案。
  */
 class HydrokarbsApiSurfaceTest {
 
-    /** v7 冻结清单(15 行对 15 法;★v1.15/33 号:17 行 → 删 3 迁句柄、createSession 行重录;★v1.16/34 号:+leaveSession)。 */
+    /** v7 冻结清单(11 行对 11 法;★v1.15/33 号:17 行 → 删 3 迁句柄、createSession 行重录;★v1.16/34 号:+leaveSession;★v1.18/36号:模式注册 4 钉删除,ADR-0024)。 */
     private static final Set<String> FROZEN = Set.of(
             // ── v1 面(7.1,2026-10-25;★v1.4 删两参 createSession;★v1.15/33 号
-            //    switchMode 迁 SessionHandle) ──────────────────────────────
+            //    switchPhase 迁 SessionHandle) ──────────────────────────────
             "sessionOf(java.util.UUID):java.util.Optional",                        // 查询(泛型实参 → SessionHandle,★v1.15)
             "session(java.lang.String):java.util.Optional",                        // 查询(同上)
             "sessions():java.util.List",                                           // 查询(同上)
-            "modes():java.util.List",                                              // 目录
-            "maps():java.util.List",                                               // 目录
-            "mode(java.lang.String):java.util.Optional",                           // 目录
+            "maps():java.util.List",                                               // 目录(★v1.18/36号:模式目录 phases()/phase() 随注册面退场,ADR-0024)
             // ── 7.5 增量(v1.1 v2 面 + ★v1.2 v3 面;07 §7.1/19 §3/20 §2;
             //    ★v1.7 删 D4 能力标签 2 行;★v1.15/33 号 joinSession/leaveSession
             //    迁 SessionHandle) ──
@@ -49,11 +50,8 @@ class HydrokarbsApiSurfaceTest {
             "registerMap(org.bukkit.plugin.Plugin,com.hydrokarbs.map.MapDefinition):"
                     + "com.hydrokarbs.api.view.MapInfo",                           // ★v1.2 地图注册(★54)
             "unregisterMap(org.bukkit.plugin.Plugin,java.lang.String):void",       // ★v1.2 地图摘除
-            // ── ★v1.6 增量(显式注册收敛;24 号修正案,ServicesManager 提供方通道退场) ──
-            "registerMode(org.bukkit.plugin.Plugin,"
-                    + "com.hydrokarbs.engine.mode.MatchModeProvider):"
-                    + "com.hydrokarbs.api.view.MatchModeInfo",                     // 模式显式注册
-            "unregisterMode(org.bukkit.plugin.Plugin,java.lang.String):void",      // 模式摘除(回退编排)
+            // ── ★v1.6 增量(显式注册收敛;24 号修正案,ServicesManager 提供方通道退场;
+            //    ★v1.18/36号:模式显式注册两钉随注册面退场,ADR-0024) ──
             "registerSessionComponents(org.bukkit.plugin.Plugin,java.util.List):void",   // D14 通道一显式面
             "unregisterSessionComponents(org.bukkit.plugin.Plugin):void");         // 贡献摘除(幂等)
 
@@ -63,7 +61,7 @@ class HydrokarbsApiSurfaceTest {
             "info():java.util.Optional",                                           // 组合式信息口(泛型实参 = SessionInfo)
             "join(java.util.UUID):com.hydrokarbs.engine.session.JoinResult",       // D2 成员(★42 会话侧形态)
             "leave(java.util.UUID,com.hydrokarbs.engine.session.LeaveReason):void",   // D2 成员(会话域守卫)
-            "switchMode(com.hydrokarbs.engine.session.MatchModeSelection,"
+            "switchPhase(com.hydrokarbs.engine.session.MatchPhaseSelection,"
                     + "com.hydrokarbs.engine.session.Handoff):java.util.concurrent.CompletableFuture");   // 控制
 
     @Test

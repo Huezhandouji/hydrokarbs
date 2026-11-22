@@ -30,7 +30,9 @@ class SessionPolicyTest {
     private static final long T0 = 1_000_000L;
 
     private static SessionSpec spec(String id) {
-        return new SessionSpec(new SessionId(id), "policy-probe", List.of("map_a"));
+        // ★v1.18/36号(ADR-0024):模式位改工厂直传(纯数据用例,占位工厂不驱动切换)。
+        return new SessionSpec(new SessionId(id),
+                SwitchHarness.provider(SwitchHarness.phase("policy-probe", 0, 100)), List.of("map_a"));
     }
 
     private static Session session() {
@@ -131,7 +133,8 @@ class SessionPolicyTest {
     void sessionSpecDefaultsToEmptySessionComponents() {
         assertTrue(spec("x").sessionComponents().isEmpty(),
                 "三参便捷构造 = 空会话组件表(rotation 拓扑口径)");
-        var withComponent = new SessionSpec(new SessionId("y"), "m", List.of(),
+        var withComponent = new SessionSpec(new SessionId("y"),
+                SwitchHarness.provider(SwitchHarness.phase("m", 0, 100)), List.of(),
                 List.of(new com.hydrokarbs.testkit.SessionProbeComponent.Spec(new ArrayList<>())));
         assertEquals(1, withComponent.sessionComponents().size(), "四参构造携带组件表(防御拷贝后不可变)");
         assertThrows(UnsupportedOperationException.class,

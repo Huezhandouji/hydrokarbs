@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import com.hydrokarbs.engine.component.ComponentDependencyException;
 import com.hydrokarbs.engine.component.SessionComponent;
+import com.hydrokarbs.engine.phase.MatchPhaseProvider;
 import com.hydrokarbs.engine.event.SessionEvent;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.engine.session.SessionId;
@@ -29,16 +30,19 @@ import com.hydrokarbs.testkit.SessionProbeComponent;
  */
 class SessionComponentQuarantineTest {
 
+    /** 回退/初始模式工厂(★v1.18/36号,ADR-0024:建会话改工厂直传)。 */
+    private static final MatchPhaseProvider FB = SwitchHarness.provider(SwitchHarness.phase("fb", 0, 100));
+    private static final MatchPhaseProvider PROBE = SwitchHarness.provider(SwitchHarness.phase("probe-mode", 0, 100));
+
     @Test
     void updateThrowQuarantinesComponentButSessionSurvives() {
         List<String> badLog = new ArrayList<>();
         List<String> goodLog = new ArrayList<>();
-        SwitchHarness harness = new SwitchHarness("fb", SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("probe-mode", 0, 100));
+        SwitchHarness harness = new SwitchHarness(FB);
         // 自行装配并先订阅再驱动:隔离事件必须落在订阅窗口内(create 便捷口的两拍
         // 驱动会把隔离提前到订阅之前)
         Session session = harness.service.create(new com.hydrokarbs.engine.session.SessionSpec(
-                new com.hydrokarbs.engine.session.SessionId("s1"), "probe-mode", List.of(),
+                new com.hydrokarbs.engine.session.SessionId("s1"), PROBE, List.of(),
                 List.of(BadComponent.spec(badLog, "update-boom"),
                         SessionProbeComponent.spec(goodLog))));
         List<SessionEvent> events = SwitchHarness.recordEvents(session);
@@ -67,11 +71,10 @@ class SessionComponentQuarantineTest {
     @Test
     void onEventThrowQuarantinesComponent() {
         List<String> badLog = new ArrayList<>();
-        SwitchHarness harness = new SwitchHarness("fb", SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("probe-mode", 0, 100));
-        // onEvent 注入限定事件类型:装配期 SessionCreated 与首切 ModeSwitch* 广播不抛
+        SwitchHarness harness = new SwitchHarness(FB);
+        // onEvent 注入限定事件类型:装配期 SessionCreated 与首切 PhaseSwitch* 广播不抛
         //(onEvent 面在组件就绪后即活跃,D9 按「首个命中事件」隔离)
-        Session session = harness.createSession("s1", "probe-mode", List.of(
+        Session session = harness.createSession("s1", PROBE, List.of(
                 BadComponent.spec(badLog, null)
                         .failOnEvent(SessionEvent.MemberJoined.class, "onEvent-boom")));
         List<SessionEvent> events = SwitchHarness.recordEvents(session);
@@ -92,11 +95,10 @@ class SessionComponentQuarantineTest {
     @Test
     void assemblyAwakeThrowFailsSessionCreationLoudly() {
         List<String> log = new ArrayList<>();
-        SwitchHarness harness = new SwitchHarness("fb", SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("probe-mode", 0, 100));
+        SwitchHarness harness = new SwitchHarness(FB);
 
         assertThrows(RuntimeException.class, () -> harness.service.create(new SessionSpec(
-                new SessionId("s1"), "probe-mode", List.of(),
+                new SessionId("s1"), PROBE, List.of(),
                 List.of(SessionProbeComponent.spec(log).failOnAwake("awake-boom")))),
                 "装配期 awake 抛 → 会话创建失败(响亮)");
         assertTrue(harness.service.session(new SessionId("s1")).isEmpty(), "失败会话不入存活表");
@@ -108,11 +110,10 @@ class SessionComponentQuarantineTest {
     @Test
     void assemblyStartThrowFailsSessionCreationLoudly() {
         List<String> log = new ArrayList<>();
-        SwitchHarness harness = new SwitchHarness("fb", SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("probe-mode", 0, 100));
+        SwitchHarness harness = new SwitchHarness(FB);
 
         assertThrows(RuntimeException.class, () -> harness.service.create(new SessionSpec(
-                new SessionId("s2"), "probe-mode", List.of(),
+                new SessionId("s2"), PROBE, List.of(),
                 List.of(SessionProbeComponent.spec(log).failOnStart("start-boom")))),
                 "装配期 start 抛 → 会话创建失败(响亮)");
         assertTrue(harness.service.session(new SessionId("s2")).isEmpty());
@@ -123,13 +124,12 @@ class SessionComponentQuarantineTest {
     /** 装配期依赖缺失 → ComponentDependencyException,会话创建失败。 */
     @Test
     void missingRequiredDependencyFailsSessionCreation() {
-        SwitchHarness harness = new SwitchHarness("fb", SwitchHarness.mode("fb", 0, 100),
-                SwitchHarness.mode("probe-mode", 0, 100));
+        SwitchHarness harness = new SwitchHarness(FB);
         SessionComponent.Specification<?> lonely = new SessionProbeComponent.Spec(new ArrayList<>())
                 .requires(BadComponent.class);   // 声明的必需类型不在表内 → 缺依赖(§2.6)
 
         assertThrows(ComponentDependencyException.class, () -> harness.service.create(new SessionSpec(
-                        new SessionId("s3"), "probe-mode", List.of(), List.of(lonely))),
+                        new SessionId("s3"), PROBE, List.of(), List.of(lonely))),
                 "缺会话级必需依赖 → ComponentDependencyException(会话创建失败)");
         assertTrue(harness.service.session(new SessionId("s3")).isEmpty());
     }

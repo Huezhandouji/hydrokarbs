@@ -16,6 +16,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.hydrokarbs.engine.event.SessionEvent;
 import com.hydrokarbs.engine.session.Session;
+import com.hydrokarbs.engine.phase.MatchPhaseProvider;
 import com.hydrokarbs.service.GlobalBoard;
 import com.hydrokarbs.testkit.FakeWorldPort;
 import com.hydrokarbs.testkit.MapTestKit;
@@ -33,7 +34,11 @@ import com.hydrokarbs.testkit.OfflineApi;
  */
 class HydrokarbsApiEventsTest {
 
-    private static final String MODE_ID = "probe_mode";
+    /** 初始模式假工厂(★v1.18/36号,ADR-0024:建会话改工厂直传)。 */
+    private static final MatchPhaseProvider PHASE =
+            OfflineApi.provider(OfflineApi.phase("probe_mode", OfflineApi.TAG));
+    /** 工厂产出的模式 id(切换完成事件载荷断言用)。 */
+    private static final String PHASE_ID = "probe_mode";
 
     @TempDir
     Path tempDir;
@@ -42,8 +47,8 @@ class HydrokarbsApiEventsTest {
 
     @BeforeEach
     void setUp() {
-        harness = new OfflineApi(FakeWorldPort.immediate(),
-                OfflineApi.mode(MODE_ID, OfflineApi.TAG));
+        // ★v1.18/36号:模式注册表退场——基座不再收预造模式,工厂由用例直传。
+        harness = new OfflineApi(FakeWorldPort.immediate());
         // 注册式地图(标签 common):让首切实例就位(★文件式装载通道已删,造数走 MapTestKit;
         // ★v1.8 无模板根——声明目录落盘挂点即 @TempDir)
         MapTestKit.registered(harness.maps, tempDir, "file_map", OfflineApi.TAG);
@@ -57,7 +62,7 @@ class HydrokarbsApiEventsTest {
         EventSubscription handle = harness.api.subscribeSessionEvents(received::add);
 
         UUID alice = UUID.randomUUID();
-        Session session = harness.createSession("s1", MODE_ID);
+        Session session = harness.createSession("s1", PHASE);
         harness.api.session("s1").orElseThrow().join(alice);   // ★v1.15:成员操作经句柄
         harness.api.sessionOf(alice).ifPresent(
                 sessionHandle -> sessionHandle.leave(alice, com.hydrokarbs.engine.session.LeaveReason.KICK));
@@ -67,7 +72,7 @@ class HydrokarbsApiEventsTest {
         List<String> typeNames = received.stream()
                 .map(view -> view.getClass().getSimpleName()).toList();
         assertTrue(typeNames.containsAll(List.of("Created", "MemberJoined", "MemberLeft",
-                        "ModeSwitchStarted", "ModeSwitchCompleted", "ComponentQuarantined")),
+                        "PhaseSwitchStarted", "PhaseSwitchCompleted", "ComponentQuarantined")),
                 "订阅面覆盖全事件族(建会话/成员/首切换经真管线,隔离事件直发布): " + typeNames);
 
         // 载荷映射(7.5 决策 13:枚举存 name;tick = occurredAtMillis 毫秒时间戳)
@@ -84,11 +89,11 @@ class HydrokarbsApiEventsTest {
                 "SessionId 用 engine.session 白名单值类型(7.5 决策 13)");
 
         // 切换完成快照:ok 恒 true(引擎仅在 B5 落位后发布,SessionEventView 接口注)
-        SessionEventView.ModeSwitchCompleted completed = received.stream()
-                .filter(SessionEventView.ModeSwitchCompleted.class::isInstance)
-                .map(SessionEventView.ModeSwitchCompleted.class::cast).findFirst().orElseThrow();
+        SessionEventView.PhaseSwitchCompleted completed = received.stream()
+                .filter(SessionEventView.PhaseSwitchCompleted.class::isInstance)
+                .map(SessionEventView.PhaseSwitchCompleted.class::cast).findFirst().orElseThrow();
         assertTrue(completed.ok(), "ok 恒 true(引擎发布点语义)");
-        assertEquals(MODE_ID, completed.to());
+        assertEquals(PHASE_ID, completed.to());
     }
 
     @Test
@@ -96,7 +101,7 @@ class HydrokarbsApiEventsTest {
         List<SessionEventView> received = new ArrayList<>();
         harness.api.subscribeSessionEvents(received::add);
         UUID alice = UUID.randomUUID();
-        harness.createSession("s1", MODE_ID);
+        harness.createSession("s1", PHASE);
         harness.api.session("s1").orElseThrow().join(alice);   // ★v1.15:成员操作经句柄
 
         assertFalse(received.isEmpty());
@@ -117,13 +122,13 @@ class HydrokarbsApiEventsTest {
     void closedHandleStopsDeliveryAndCloseIsIdempotent() {
         List<SessionEventView> received = new ArrayList<>();
         EventSubscription handle = harness.api.subscribeSessionEvents(received::add);
-        harness.createSession("s1", MODE_ID);
+        harness.createSession("s1", PHASE);
         int before = received.size();
         assertTrue(before > 0, "前置:close 前正常收到");
 
         handle.close();
         handle.close();                                    // 幂等(14.38 口径)
-        harness.createSession("s2", MODE_ID);
+        harness.createSession("s2", PHASE);
 
         assertEquals(before, received.size(), "句柄 close 后不再收到任何会话事件(★43)");
     }
@@ -136,7 +141,7 @@ class HydrokarbsApiEventsTest {
         });
         harness.api.subscribeSessionEvents(healthy::add);
 
-        harness.createSession("s1", MODE_ID);
+        harness.createSession("s1", PHASE);
         harness.api.session("s1").orElseThrow().join(UUID.randomUUID());
 
         assertFalse(healthy.isEmpty(), "坏订阅者不拖累其他订阅者(镜像总线既有隔离,★43)");
@@ -149,7 +154,7 @@ class HydrokarbsApiEventsTest {
         GlobalBoard board = new GlobalBoard(harness.globalEvents);
         board.start();                                     // 服务订阅 ⑨(既有装配语义)
 
-        harness.createSession("s1", MODE_ID);
+        harness.createSession("s1", PHASE);
         assertTrue(board.liveSessions().contains(
                         new com.hydrokarbs.engine.session.SessionId("s1")),
                 "SessionCreated 经镜像到达 ⑨,GlobalBoard 登记(⑨ 悬空修复)");

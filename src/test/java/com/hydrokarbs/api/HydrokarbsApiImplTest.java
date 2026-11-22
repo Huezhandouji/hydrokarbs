@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -17,7 +17,6 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -36,17 +35,16 @@ import org.junit.jupiter.api.io.TempDir;
 import com.hydrokarbs.engine.AttributeBag;
 import com.hydrokarbs.engine.component.SessionComponentContributionRegistry;
 import com.hydrokarbs.engine.event.SessionEventBus;
-import com.hydrokarbs.engine.mode.MatchMode;
-import com.hydrokarbs.engine.mode.MatchModeMetadata;
-import com.hydrokarbs.engine.mode.MatchModeProvider;
-import com.hydrokarbs.engine.mode.MatchModeRegistry;
+import com.hydrokarbs.engine.phase.MatchPhase;
+import com.hydrokarbs.engine.phase.MatchPhaseMetadata;
+import com.hydrokarbs.engine.phase.MatchPhaseProvider;
 import com.hydrokarbs.engine.port.ResetStrategy;
 import com.hydrokarbs.engine.session.DissolveReason;
 import com.hydrokarbs.engine.session.EndResult;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.JoinResult;
 import com.hydrokarbs.engine.session.LeaveReason;
-import com.hydrokarbs.engine.session.MatchModeSelection;
+import com.hydrokarbs.engine.session.MatchPhaseSelection;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SessionMember;
@@ -56,7 +54,6 @@ import com.hydrokarbs.engine.session.SessionService;
 import com.hydrokarbs.engine.session.SessionState;
 import com.hydrokarbs.engine.session.SwitchResult;
 import com.hydrokarbs.api.view.MapInfo;
-import com.hydrokarbs.api.view.MatchModeInfo;
 import com.hydrokarbs.api.view.SessionInfo;
 import com.hydrokarbs.map.MapDefinition;
 import com.hydrokarbs.map.MapRegistry;
@@ -70,11 +67,14 @@ import net.kyori.adventure.text.format.NamedTextColor;
  * fake 会话服务以测试源集假模式代目录,战绩透传断言随悬置不落地)。
  *
  * <p>覆盖六组:①快照不变性(取快照后改 fake 名册,旧 SessionInfo.members 不变;
- * ★v1.15/33 号:快照经句柄 {@code info()} 现取);②句柄失效(会话消亡)switchMode
- * 完成 Rejected(MODE_NOT_FOUND) 且存活会话无扰动(33 号语义迁移:「id 不存在」
- * 前移为解析点 empty);③线程断言(fake 记录的调用线程 = 注入的主线程执行器线程,
- * §14.1);④目录顺序 = 注册序(不排序不过滤,14.21);⑤createSession(recipe)
- * 未知模式响亮抛、成功路径返句柄、快照与 fake 会话一致;⑥视图 record 分量无引擎
+ * ★v1.15/33 号:快照经句柄 {@code info()} 现取);②句柄失效(会话消亡)switchPhase
+ * 完成 Rejected(REJECTED_BY_TARGET_PHASE)且存活会话无扰动(33 号语义迁移:「id 不存在」
+ * 前移为解析点 empty;★v1.18/36号:原「目标不在册」拒绝码随注册面退场,句柄失效
+ * 路径拒绝码改统一码,ADR-0024);③线程断言(fake 记录的调用线程 = 注入的主线程执行器线程,
+ * §14.1);④目录顺序 = 注册序(不排序不过滤,14.21;★v1.18/36号:模式目录
+ * phases()/phase() 随注册面退场,仅余地图目录);⑤createSession(recipe) 工厂产出
+ * 坏模板响亮抛(★v1.18/36号:原「未注册响亮抛」场景消亡,A1 失败 = 工厂 build 抛
+ * 异常)、成功路径返句柄、快照与 fake 会话一致;⑥视图 record 分量无引擎
  * 活类型(反射)。
  *
  * <p>离线:零 Bukkit import/静态调用(paper-api 仅 testRuntimeOnly 进运行期,
@@ -85,7 +85,6 @@ class HydrokarbsApiImplTest {
     @TempDir
     Path tempDir;
 
-    private MatchModeRegistry modeRegistry;
     private MapRegistry mapRegistry;
     private FakeSessionService fakeService;
     private ExecutorService mainExecutor;
@@ -93,8 +92,8 @@ class HydrokarbsApiImplTest {
 
     @BeforeEach
     void setUp() {
-        // 配置源已退场(装载链已由 ConfigRepositoryTest 覆盖)
-        modeRegistry = new MatchModeRegistry();
+        // 配置源已退场(装载链已由 ConfigRepositoryTest 覆盖);
+        // ★v1.18/36号(ADR-0024):模式注册表随注册面退场,构造改 5 参(无注册表/无回退读口)。
         // 地图目录(★v1.8 去模板根:无参构造;造数走 MapTestKit,世界目录由用例先落盘)
         mapRegistry = new MapRegistry();
         fakeService = new FakeSessionService();
@@ -106,11 +105,9 @@ class HydrokarbsApiImplTest {
         });
         // 7.5 构造增量:⑨ 汇聚总线 + D14 贡献收录表(空表;本测试零消费,
         //   增量行为由 HydrokarbsApiMembersTest/HydrokarbsApiEventsTest/ContributionTest 承载);
-        //   ★v1.6 构造增量:fallbackModeId 空读口(本测试不消费摘除回退编排);
         //   ★v1.7 起构造不再收能力标签机制件(25 号修正案)
-        api = new HydrokarbsApiImpl(fakeService, modeRegistry, mapRegistry,
-                new SessionEventBus(), new SessionComponentContributionRegistry(), mainExecutor,
-                () -> "");
+        api = new HydrokarbsApiImpl(fakeService, mapRegistry,
+                new SessionEventBus(), new SessionComponentContributionRegistry(), mainExecutor);
     }
 
     @AfterEach
@@ -127,7 +124,7 @@ class HydrokarbsApiImplTest {
 
     @Test
     void snapshotIsImmuneToLaterRosterMutation() {
-        Session session = fakeService.create(new SessionSpec(new SessionId("s1"), "m1", List.of()));
+        Session session = fakeService.create(new SessionSpec(new SessionId("s1"), provider("m1"), List.of()));
         UUID alice = UUID.randomUUID();
         session.roster().join(alice);
 
@@ -145,16 +142,18 @@ class HydrokarbsApiImplTest {
                 "快照集合不可变(List.copyOf)");
     }
 
-    // ── ② 句柄失效(会话消亡):Rejected(MODE_NOT_FOUND),存活会话无扰动 ───
+    // ── ② 句柄失效(会话消亡):Rejected(REJECTED_BY_TARGET_PHASE),存活会话无扰动 ───
     //    ★v1.15/33 号语义迁移:「id 不存在」前移为解析点 empty(同步早失败),
     //    future 内 Rejected 只剩「句柄在手后会话消亡」一态——本测即此态。
+    //    ★v1.18/36号(ADR-0024):原「目标不在册」拒绝码随模式注册面退场,句柄失效
+    //    路径改用统一拒绝码(detail 仍点名会话 id,断言语义不放宽)。
 
     @Test
-    void switchModeOnDissolvedSessionCompletesRejectedWithoutDisturbance() throws Exception {
-        Session live = fakeService.create(new SessionSpec(new SessionId("live"), "m1", List.of()));
+    void switchPhaseOnDissolvedSessionCompletesRejectedWithoutDisturbance() throws Exception {
+        Session live = fakeService.create(new SessionSpec(new SessionId("live"), provider("m1"), List.of()));
         UUID alice = UUID.randomUUID();
         live.roster().join(alice);
-        fakeService.create(new SessionSpec(new SessionId("ghost"), "m1", List.of()));
+        fakeService.create(new SessionSpec(new SessionId("ghost"), provider("m1"), List.of()));
         SessionHandle ghost = api.session("ghost").orElseThrow();
         fakeService.sessions.remove(new SessionId("ghost"));   // 模拟解散摘除(句柄失效)
 
@@ -164,25 +163,25 @@ class HydrokarbsApiImplTest {
         assertTrue(api.session("never-there").isEmpty(), "从未存在的 id 同口径 → empty");
 
         CompletableFuture<SwitchResult> future =
-                ghost.switchMode(MatchModeSelection.of("m2"), Handoff.empty());
+                ghost.switchPhase(MatchPhaseSelection.of(provider("m2")), Handoff.empty());
         SwitchResult result = future.get(5, TimeUnit.SECONDS);
 
         SwitchResult.Rejected rejected = assertInstanceOf(SwitchResult.Rejected.class, result,
                 "会话消亡 → Rejected(7.1 委托表失败语义;★v1.15 句柄失效语义)");
-        assertEquals(SwitchResult.Reason.MODE_NOT_FOUND, rejected.code(),
-                "「要找的 id 不在注册表」语义(§3.2 码表)");
+        assertEquals(SwitchResult.Reason.REJECTED_BY_TARGET_PHASE, rejected.code(),
+                "统一拒绝码(★v1.18/36号:原目标不存在码出册,码表恰 2 个)");
         assertTrue(rejected.detail().contains("ghost"), "detail 点名消亡会话 id");
         assertTrue(fakeService.switchInvocations.isEmpty(),
-                "会话消亡短路,未委托引擎 switchMode");
+                "会话消亡短路,未委托引擎 switchPhase");
         assertEquals(SessionState.RUNNING, live.state(), "旧会话状态无扰动");
         assertEquals(List.of(alice), live.roster().all().stream().map(SessionMember::uuid).toList(),
                 "旧会话名册无扰动");
     }
 
-    // ── ③ 线程契约:switchMode 委托发生在注入的主线程执行器线程(§14.1) ──
+    // ── ③ 线程契约:switchPhase 委托发生在注入的主线程执行器线程(§14.1) ──
 
     @Test
-    void switchModeDelegatesOnInjectedMainExecutorThread() throws Exception {
+    void switchPhaseDelegatesOnInjectedMainExecutorThread() throws Exception {
         AtomicReference<Thread> executorThread = new AtomicReference<>();
         CountDownLatch probed = new CountDownLatch(1);
         mainExecutor.execute(() -> {
@@ -191,62 +190,45 @@ class HydrokarbsApiImplTest {
         });
         assertTrue(probed.await(5, TimeUnit.SECONDS), "探测任务未执行(执行器哑火)");
 
-        fakeService.create(new SessionSpec(new SessionId("s1"), "m1", List.of()));
+        fakeService.create(new SessionSpec(new SessionId("s1"), provider("m1"), List.of()));
         CompletableFuture<SwitchResult> future = api.session("s1").orElseThrow()
-                .switchMode(MatchModeSelection.of("m1"), Handoff.empty());
+                .switchPhase(MatchPhaseSelection.of(provider("m1")), Handoff.empty());
         SwitchResult result = future.get(5, TimeUnit.SECONDS);
 
         assertEquals(1, fakeService.switchInvocations.size());
         Thread invokedOn = fakeService.switchInvocations.get(0).thread();
         assertEquals(executorThread.get(), invokedOn,
-                "switchMode 委托发生在注入的主线程执行器线程(线程契约,javadoc 冻结)");
+                "switchPhase 委托发生在注入的主线程执行器线程(线程契约,javadoc 冻结)");
         assertNotEquals(Thread.currentThread(), invokedOn,
                 "委托不得发生在调用方线程(任意线程发起,Impl 内部回主线程)");
         assertInstanceOf(SwitchResult.Succeeded.class, result, "拒绝路径之外的透传结果");
         assertEquals("s1", fakeService.switchInvocations.get(0).id().value());
-        assertEquals("m1", fakeService.switchInvocations.get(0).targetModeId());
+        assertEquals("m1", fakeService.switchInvocations.get(0).targetPhaseId());
     }
 
     // ── ④ 目录顺序 = 注册序(14.21:不排序、不过滤) ───────────────
+    //    ★v1.18/36号(ADR-0024):模式目录 phases()/phase(String) 随模式注册面退场,
+    //    本组仅保留地图目录断言(模式快照视图整类出册,断言不迁移)。
 
     @Test
     void directoryOrderMatchesRegistrationOrder() throws Exception {
-        modeRegistry.register(provider("alpha"));
-        modeRegistry.register(provider("beta"));
-        modeRegistry.register(provider("gamma"));
         registerLoudly(fullMap(mapsDir().resolve("map_a")));
         registerLoudly(minimalMap(mapsDir().resolve("map_b")));
 
-        assertEquals(List.of("alpha", "beta", "gamma"),
-                api.modes().stream().map(MatchModeInfo::id).toList(),
-                "modes() 顺序 = 注册序,不排序不过滤(14.21)");
         assertEquals(List.of("map_a", "map_b"),
                 api.maps().stream().map(MapInfo::id).toList(),
                 "maps() 顺序 = 注册序");
-
-        assertTrue(api.mode("beta").isPresent());
-        assertEquals("beta", api.mode("beta").orElseThrow().id());
-        assertTrue(api.mode("ghost").isEmpty(), "mode() 缺失 → empty(7.1 失败语义列)");
     }
 
     /** 目录快照字段逐项映射(7.1 步骤 3/4 转换表;MiniMessage 序列化 + 枚举存 name());
      *  ★v1.8 视图收缩后:id 路径派生、tags/reset 走约定键,displayName/world 分量已删;
-     *  ★v1.13/31 号:defaultTransition 分量随缺省去向管线退场删除(断言同步移除)。 */
+     *  ★v1.13/31 号:defaultTransition 分量随缺省去向管线退场删除(断言同步移除);
+     *  ★v1.18/36号:模式快照断言随模式快照视图整类出册删除(ADR-0024),
+     *  地图快照断言原样保留。 */
     @Test
     void directorySnapshotsMapFieldsPerContract() throws Exception {
-        modeRegistry.register(provider("alpha"));
         registerLoudly(fullMap(mapsDir().resolve("map_a")));
         registerLoudly(minimalMap(mapsDir().resolve("map_b")));
-
-        MatchModeInfo modeInfo = api.mode("alpha").orElseThrow();
-        assertTrue(modeInfo.displayName().startsWith("<red>") && modeInfo.displayName().contains("竞技"),
-                "displayName = MiniMessage 序列化串(消费者可再解析): " + modeInfo.displayName());
-        assertEquals(List.of("<red>第一行", "<red>第二行"), modeInfo.description(),
-                "description 逐行序列化(MiniMessage 对串尾闭合标签省略——再解析等价)");
-        assertNull(modeInfo.icon(), "icon 未声明为 null(MatchMode 既有口径,消费方自理)");
-        assertEquals(2, modeInfo.minParticipants());
-        assertEquals(10, modeInfo.maxParticipants());
-        assertFalse(modeInfo.recordsHistory());
 
         MapInfo full = api.maps().get(0);
         assertEquals("map_a", full.id(), "id = 声明目录名(路径派生)");
@@ -257,32 +239,39 @@ class HydrokarbsApiImplTest {
         assertEquals("REUSE_DIRTY", minimal.resetStrategy(), "resetStrategy 缺省 = REUSE_DIRTY(二参构造口径)");
     }
 
-    // ── ⑤ createSession(recipe):未知模式响亮抛;成功路径返回快照与 fake 会话一致 ──
+    // ── ⑤ createSession(recipe):工厂产出坏模板响亮抛;成功路径返回快照与 fake 会话一致 ──
+    //    ★v1.18/36号(ADR-0024):「未注册模式」场景随注册面消亡——A1 失败 = 工厂
+    //    build 抛异常,createSession 前置校验(build → verifyDependencies)响亮原样上抛
+    //    (拒载信号,fail-fast 契约不变)。
 
     @Test
-    void createSessionRejectsUnknownModeLoudlyAndSnapshotsCreatedSession() {
-        modeRegistry.register(provider("m1"));
+    void createSessionRejectsThrowingFactoryLoudlyAndSnapshotsCreatedSession() {
+        MatchPhaseProvider m1 = provider("m1");
+        MatchPhaseProvider ghostMode = () -> {
+            throw new IllegalStateException("ghost-mode-boom");
+        };
 
-        NoSuchElementException thrown = assertThrows(NoSuchElementException.class,
-                () -> api.createSession(SessionRecipe.of("ghost-mode", "map_a")),
-                "未知模式响亮抛(引擎既有 require 口径,§12.1;抛时句柄不存在)");
-        assertTrue(thrown.getMessage().contains("ghost-mode"), "异常点名未知模式 id");
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> api.createSession(SessionRecipe.of(ghostMode, "map_a")),
+                "工厂 build 抛异常响亮上抛(§7.3 fail-fast;抛时句柄不存在)");
+        assertTrue(thrown.getMessage().contains("ghost-mode-boom"),
+                "异常原样透传工厂失败原因: " + thrown.getMessage());
 
-        SessionHandle handle = api.createSession(SessionRecipe.of("m1", "map_a"));
+        SessionHandle handle = api.createSession(SessionRecipe.of(m1, "map_a"));
         SessionInfo info = handle.info().orElseThrow();   // ★v1.15:句柄唯一信息口(组合式)
         Session created = fakeService.session(new SessionId(handle.sessionId())).orElseThrow();
         assertEquals(created.id().value(), info.sessionId(), "快照与 fake 会话一致: sessionId");
-        assertEquals("", info.modeId(), "首切换在途,无实例 → 空串(空串口径)");
+        assertEquals("", info.phaseId(), "首切换在途,无实例 → 空串(空串口径)");
         assertEquals("", info.mapId(), "首切换在途,无实例 → 空串(空串口径)");
         assertEquals(List.of(), info.members(), "新建会话名册为空");
         assertEquals(SessionState.RUNNING.name(), info.state(), "state = 状态机名字符串");
         assertTrue(handle.sessionId().startsWith("api-"), "api 建会话 id 带框架前缀(可辨认来源)");
 
         SessionSpec spec = fakeService.createdSpecs.get(0);
-        assertEquals("m1", spec.initialModeId(), "initialModeId 透传");
+        assertSame(m1, spec.initialPhase(), "initialPhase 工厂直传(★v1.18/36号,ADR-0024)");
         assertEquals(List.of("map_a"), spec.mapPool(), "指定图 = 会话地图池单元素(钉图置池首)");
 
-        api.createSession(SessionRecipe.of("m1", "   "));
+        api.createSession(SessionRecipe.of(m1, "   "));
         assertEquals(List.of(), fakeService.createdSpecs.get(1).mapPool(),
                 "空白图 = 空池自动挑图");
     }
@@ -291,7 +280,8 @@ class HydrokarbsApiImplTest {
 
     @Test
     void viewRecordComponentsCarryNoEngineTypes() {
-        for (Class<?> view : List.of(SessionInfo.class, MatchModeInfo.class, MapInfo.class)) {
+        // ★v1.18/36号:模式快照视图随模式目录退场出册(ADR-0024),视图纯净断言仅余两视图。
+        for (Class<?> view : List.of(SessionInfo.class, MapInfo.class)) {
             for (RecordComponent component : view.getRecordComponents()) {
                 assertFalse(component.getType().getName().startsWith("com.hydrokarbs"),
                         view.getSimpleName() + "#" + component.getName() + " 携带框架类型 "
@@ -303,26 +293,23 @@ class HydrokarbsApiImplTest {
 
     /** 泛型实参反射不可区分,由本测试补断言(SurfaceTest 归一化规则的缺口;
      *  ★v1.15/33 号:会话三查询泛型实参 SessionInfo → SessionHandle、createSession
-     *  返句柄、switchMode 泛型断言随方法迁 SessionHandle、新增 info() 实参加
-     *  SessionInfo 接管)。 */
+     *  返句柄、switchPhase 泛型断言随方法迁 SessionHandle、新增 info() 实参加
+     *  SessionInfo 接管;★v1.18/36号:phases()/phase(String) 泛型断言随模式目录
+     *  退场删除,ADR-0024)。 */
     @Test
     void genericReturnTypesBindSnapshotTypes() throws Exception {
         assertEquals(SessionHandle.class,
                 actualTypeArgument(HydrokarbsApi.class.getMethod("sessions")));
         assertEquals(SessionHandle.class,
                 actualTypeArgument(HydrokarbsApi.class.getMethod("sessionOf", UUID.class)));
-        assertEquals(MatchModeInfo.class,
-                actualTypeArgument(HydrokarbsApi.class.getMethod("modes")));
         assertEquals(MapInfo.class, actualTypeArgument(HydrokarbsApi.class.getMethod("maps")));
-        assertEquals(MatchModeInfo.class,
-                actualTypeArgument(HydrokarbsApi.class.getMethod("mode", String.class)));
         assertEquals(SessionHandle.class, HydrokarbsApi.class
                 .getMethod("createSession", SessionRecipe.class).getReturnType());
         assertEquals(SessionInfo.class,
                 actualTypeArgument(SessionHandle.class.getMethod("info")));
-        Method switchMode = SessionHandle.class.getMethod("switchMode",
-                MatchModeSelection.class, Handoff.class);
-        assertEquals(SwitchResult.class, actualTypeArgument(switchMode));
+        Method switchPhase = SessionHandle.class.getMethod("switchPhase",
+                MatchPhaseSelection.class, Handoff.class);
+        assertEquals(SwitchResult.class, actualTypeArgument(switchPhase));
     }
 
     private static Class<?> actualTypeArgument(Method method) {
@@ -332,14 +319,14 @@ class HydrokarbsApiImplTest {
 
     // ── 假件(离线;只依赖引擎公开面) ────────────────────────────────
 
-    /** 会话服务假实现:真 Session 入表;记录 create 的 spec 与 switchMode 的调用线程。 */
+    /** 会话服务假实现:真 Session 入表;记录 create 的 spec 与 switchPhase 的调用线程。 */
     private static final class FakeSessionService implements SessionService {
 
         final Map<SessionId, Session> sessions = new LinkedHashMap<>();
         final List<SessionSpec> createdSpecs = new ArrayList<>();
         final List<SwitchInvocation> switchInvocations = new ArrayList<>();
 
-        record SwitchInvocation(Thread thread, SessionId id, String targetModeId) {
+        record SwitchInvocation(Thread thread, SessionId id, String targetPhaseId) {
         }
 
         @Override
@@ -372,11 +359,14 @@ class HydrokarbsApiImplTest {
         }
 
         @Override
-        public CompletableFuture<SwitchResult> switchMode(SessionId id, MatchModeSelection target,
+        public CompletableFuture<SwitchResult> switchPhase(SessionId id, MatchPhaseSelection target,
                                                           Handoff payload) {
-            switchInvocations.add(new SwitchInvocation(Thread.currentThread(), id, target.modeId()));
+            // ★v1.18/36号:目标模式经工厂直传——记录/回包的目标 id 取 build() 产物
+            // (模式 id 唯一来源 = 聚合根自身,ADR-0024)。
+            String targetPhaseId = target.provider().build().id();
+            switchInvocations.add(new SwitchInvocation(Thread.currentThread(), id, targetPhaseId));
             return CompletableFuture.completedFuture(new SwitchResult.Succeeded(
-                    id, "", target.modeId(), EndResult.nowhere()));
+                    id, "", targetPhaseId, EndResult.nowhere()));
         }
 
         @Override
@@ -395,24 +385,15 @@ class HydrokarbsApiImplTest {
         }
     }
 
-    /** 零组件假工厂:displayName 带样式(验 MiniMessage 序列化);meta 逐字段自建。 */
-    private static MatchModeProvider provider(String id) {
-        return new MatchModeProvider() {
-            @Override
-            public String id() {
-                return id;
-            }
-
-            @Override
-            public MatchMode build() {
-                return new MatchMode.Builder(id)
-                        .displayName(Component.text("竞技", NamedTextColor.RED))
-                        .description(List.of(Component.text("第一行", NamedTextColor.RED),
-                                Component.text("第二行", NamedTextColor.RED)))
-                        .metadata(MatchModeMetadata.addTo(new AttributeBag.Builder(), false, 2, 10).build())
-                        .build();
-            }
-        };
+    /** 零组件假工厂(★v1.18/36号:id() 覆写随接口收缩删除——工厂只留 build(),
+     *  ADR-0024;displayName 带样式的历史用途随模式快照视图出册退役,声明原样保留)。 */
+    private static MatchPhaseProvider provider(String id) {
+        return () -> new MatchPhase.Builder(id)
+                .displayName(Component.text("竞技", NamedTextColor.RED))
+                .description(List.of(Component.text("第一行", NamedTextColor.RED),
+                        Component.text("第二行", NamedTextColor.RED)))
+                .metadata(MatchPhaseMetadata.addTo(new AttributeBag.Builder(), false, 2, 10).build())
+                .build();
     }
 
     /** 全量声明的测试地图(TEMPLATE_RESTORE 路径;★v1.8 新形状,世界目录须先落盘)。 */

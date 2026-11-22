@@ -35,7 +35,7 @@ public interface SessionService {
      * 失败三级回退(目标装配失败 → 回退模式 → 解散),绝不停在中间态;
      * 原请求以 {@link SwitchResult.Rejected} 完结,最终去向经会话事件告知。
      */
-    CompletableFuture<SwitchResult> switchMode(SessionId id, MatchModeSelection target, Handoff payload);
+    CompletableFuture<SwitchResult> switchPhase(SessionId id, MatchPhaseSelection target, Handoff payload);
 
     /** 名册登记 + 实例入场裁决(经入场裁决端口,§3.2.1;REJECT 不收、名册不登记)。 */
     JoinResult join(SessionId id, UUID player);

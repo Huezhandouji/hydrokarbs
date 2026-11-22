@@ -12,8 +12,8 @@ import org.junit.jupiter.api.Test;
 
 import com.hydrokarbs.engine.EngineTicker;
 import com.hydrokarbs.engine.event.SessionEvent;
-import com.hydrokarbs.engine.mode.MatchMode;
-import com.hydrokarbs.engine.mode.MatchMode;
+import com.hydrokarbs.engine.phase.MatchPhase;
+import com.hydrokarbs.engine.phase.MatchPhaseProvider;
 import com.hydrokarbs.engine.port.EngineServices;
 import com.hydrokarbs.engine.port.PlatformPort;
 import com.hydrokarbs.engine.session.DissolveReason;
@@ -35,8 +35,9 @@ import com.hydrokarbs.testkit.OfflineAssembly;
  * 不挂(空组件表)= <b>永不触发</b>(「不挂 = 默认」,镜像入场控制)。
  * 原内核空场骨架的断言(2.1 SessionPolicyTest)按 D11 迁入本测试(改按 tick 量纲)。
  *
- * <p>自足离线装配(不经 session 测试包的包私有基座):真注册表/真地图目录/
- * 世界假件/真会话服务/真节拍器(不 start,直调驱动)。
+ * <p>自足离线装配(不经 session 测试包的包私有基座):真地图目录/世界假件/
+ * 真会话服务/真节拍器(不 start,直调驱动);★v1.18/36号(ADR-0024):模式注册
+ * 表与模式查询口退场,初始/回退模式改工厂直传。
  */
 class EmptyArenaComponentTest {
 
@@ -49,34 +50,22 @@ class EmptyArenaComponentTest {
     private static final class Harness {
         final SessionServiceImpl service;
         final EngineTicker ticker;
+        /** ★v1.18/36号:模式注册面退场——初始与回退共用同一工厂直传(字段供建会话方法复用)。 */
+        final MatchPhaseProvider probeProvider;
 
         Harness() {
-            MatchMode probeMode = OfflineAssembly.mode("probe-mode", new java.util.LinkedHashMap<>());
-            com.hydrokarbs.engine.port.ModeLookup modes = new com.hydrokarbs.engine.port.ModeLookup() {
-                @Override
-                public MatchMode require(String modeId) {
-                    if ("probe-mode".equals(modeId)) {
-                        return probeMode;
-                    }
-                    throw new IllegalStateException("未注册: " + modeId);
-                }
-
-                @Override
-                public java.util.Collection<MatchMode> all() {
-                    return List.of(probeMode);
-                }
-            };
+            MatchPhase probePhase = OfflineAssembly.phase("probe-mode", new java.util.LinkedHashMap<>());
+            this.probeProvider = () -> probePhase;
             // 自理临时父目录 + 注册式地图(★文件式装载通道已删,造数走 MapTestKit 注册 fixture;
             // ★v1.8 无模板根——声明按路径直交)
             java.nio.file.Path mapsDir = com.hydrokarbs.testkit.MapTestKit.newMapsDir();
             MapRegistry maps = new MapRegistry();
             com.hydrokarbs.testkit.MapTestKit.registered(maps, mapsDir, "test_map", java.util.Set.of());
             service = new SessionServiceImpl.Builder()
-                    .modes(modes)
                     .worlds(FakeWorldPort.immediate())
                     .maps(maps)
                     .policy(SessionPolicy.defaults(SessionPolicy.Topology.ARENA))
-                    .fallbackModeId("probe-mode")
+                    .fallbackPhase(probeProvider)
                     .engineServices(new EngineServices(noopPlatform()))
                     .mainExecutor(Runnable::run)
                     .hubRelocator(members -> { })
@@ -87,7 +76,7 @@ class EmptyArenaComponentTest {
 
         Session createArena(String id, long afterTicks) {
             Duration after = Duration.ofMillis(afterTicks * 50L);
-            Session session = service.create(new SessionSpec(new SessionId(id), "probe-mode", List.of(),
+            Session session = service.create(new SessionSpec(new SessionId(id), probeProvider, List.of(),
                     List.of(new EmptyArenaComponent.Spec(after))));
             ticker.tickAll();
             ticker.tickAll();   // 首切实例就位(空场计时与实例有无无关)
@@ -95,7 +84,7 @@ class EmptyArenaComponentTest {
         }
 
         Session createBare(String id) {
-            Session session = service.create(new SessionSpec(new SessionId(id), "probe-mode", List.of()));
+            Session session = service.create(new SessionSpec(new SessionId(id), probeProvider, List.of()));
             ticker.tickAll();
             ticker.tickAll();
             return session;

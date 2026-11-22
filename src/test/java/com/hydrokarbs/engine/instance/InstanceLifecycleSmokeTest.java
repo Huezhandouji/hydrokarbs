@@ -17,12 +17,12 @@ import java.util.logging.Logger;
 import org.junit.jupiter.api.Test;
 
 import com.hydrokarbs.engine.AttributeBag;
-import com.hydrokarbs.engine.component.MatchModeComponent;
-import com.hydrokarbs.engine.event.MatchModeInstanceEvent;
-import com.hydrokarbs.engine.mode.MatchMode;
-import com.hydrokarbs.engine.mode.MatchModeMetadata;
+import com.hydrokarbs.engine.component.MatchPhaseComponent;
+import com.hydrokarbs.engine.event.MatchPhaseInstanceEvent;
+import com.hydrokarbs.engine.phase.MatchPhase;
+import com.hydrokarbs.engine.phase.MatchPhaseMetadata;
 import com.hydrokarbs.engine.port.EngineServices;
-import com.hydrokarbs.engine.port.MatchModeInstanceServices;
+import com.hydrokarbs.engine.port.MatchPhaseInstanceServices;
 import com.hydrokarbs.engine.port.PlatformPort;
 import com.hydrokarbs.engine.session.EndResult;
 import com.hydrokarbs.engine.session.Session;
@@ -43,14 +43,14 @@ class InstanceLifecycleSmokeTest {
     // ── 假件 ──────────────────────────────────────────────────────
 
     /** 记录钩子序的假组件(start/update 行为可注入)。 */
-    static final class ProbeComponent extends MatchModeComponent {
-        final MatchModeInstanceServices services;
+    static final class ProbeComponent extends MatchPhaseComponent {
+        final MatchPhaseInstanceServices services;
         final List<String> log;
         final Consumer<ProbeComponent> onStart;
         final Consumer<ProbeComponent> onUpdate;
-        final List<MatchModeInstanceEvent> received = new ArrayList<>();
+        final List<MatchPhaseInstanceEvent> received = new ArrayList<>();
 
-        ProbeComponent(String id, MatchModeInstanceServices svc, List<String> log,
+        ProbeComponent(String id, MatchPhaseInstanceServices svc, List<String> log,
                        Consumer<ProbeComponent> onStart, Consumer<ProbeComponent> onUpdate) {
             super(id, svc);
             this.services = svc;
@@ -86,13 +86,13 @@ class InstanceLifecycleSmokeTest {
         }
 
         @Override
-        public void onEvent(MatchModeInstanceEvent event) {
+        public void onEvent(MatchPhaseInstanceEvent event) {
             received.add(event);
         }
     }
 
     /** 假描述符:create 时闭包传入钩子行为。 */
-    static final class ProbeSpec extends MatchModeComponent.Specification<ProbeComponent> {
+    static final class ProbeSpec extends MatchPhaseComponent.Specification<ProbeComponent> {
         private final List<String> log;
         private final Consumer<ProbeComponent> onStart;
         private final Consumer<ProbeComponent> onUpdate;
@@ -105,7 +105,7 @@ class InstanceLifecycleSmokeTest {
         }
 
         @Override
-        public ProbeComponent create(String id, MatchModeInstanceServices svc) {
+        public ProbeComponent create(String id, MatchPhaseInstanceServices svc) {
             return new ProbeComponent(id, svc, log, onStart, onUpdate);
         }
     }
@@ -140,7 +140,9 @@ class InstanceLifecycleSmokeTest {
         final List<String> endNotices = new ArrayList<>();
 
         RecordingSession(String id, SessionMember... members) {
-            super(new SessionSpec(new SessionId(id), "lifecycle-probe", java.util.List.of()),
+            // ★v1.18/36号:模式位改工厂直传(记录桩不驱动切换,占位工厂)
+            super(new SessionSpec(new SessionId(id),
+                    () -> new MatchPhase.Builder("lifecycle-probe").build(), java.util.List.of()),
                     SessionPolicy.defaults(SessionPolicy.Topology.ROTATION));
             for (SessionMember member : members) {
                 roster().join(member.uuid(), member.joinedAtMillis());
@@ -148,18 +150,18 @@ class InstanceLifecycleSmokeTest {
         }
 
         @Override
-        public void instanceEnded(MatchModeInstance instance, EndResult result) {
+        public void instanceEnded(MatchPhaseInstance instance, EndResult result) {
             endNotices.add(instance.id().value() + "/" + (result.transition().isEmpty() ? "nowhere" : "intent"));
         }
     }
 
     // ── 构造工具 ──────────────────────────────────────────────────
 
-    private static MatchMode mode(String id, MatchModeComponent.Specification<?>... specs) {
-        MatchMode.Builder builder = new MatchMode.Builder(id)
-                .metadata(MatchModeMetadata.addTo(new AttributeBag.Builder(), false, 0, 100).build());
+    private static MatchPhase phase(String id, MatchPhaseComponent.Specification<?>... specs) {
+        MatchPhase.Builder builder = new MatchPhase.Builder(id)
+                .metadata(MatchPhaseMetadata.addTo(new AttributeBag.Builder(), false, 0, 100).build());
         int index = 1;
-        for (MatchModeComponent.Specification<?> spec : specs) {
+        for (MatchPhaseComponent.Specification<?> spec : specs) {
             builder.addComponent("c" + index++, spec);
         }
         return builder.build();
@@ -169,8 +171,8 @@ class InstanceLifecycleSmokeTest {
         return new MapDefinition(java.nio.file.Path.of("map1"), AttributeBag.empty());
     }
 
-    private static MatchModeInstance instance(MatchMode mode, RecordingSession session, FakePlatform platform) {
-        return mode.createInstance(session, map(), null,
+    private static MatchPhaseInstance instance(MatchPhase phase, RecordingSession session, FakePlatform platform) {
+        return phase.createInstance(session, map(), null,
                 com.hydrokarbs.engine.session.Handoff.empty(), new EngineServices(platform));
     }
 
@@ -184,7 +186,7 @@ class InstanceLifecycleSmokeTest {
         RecordingSession session = new RecordingSession("s1",
                 new SessionMember(u1, SessionMember.ConnectionStatus.ONLINE, 1L),
                 new SessionMember(u2, SessionMember.ConnectionStatus.ONLINE, 2L));
-        MatchModeInstance instance = instance(mode("m1",
+        MatchPhaseInstance instance = instance(phase("m1",
                 new ProbeSpec(log, null, null),
                 new ProbeSpec(log, null, null)), session, new FakePlatform());
 
@@ -203,8 +205,8 @@ class InstanceLifecycleSmokeTest {
         assertTrue(participants.stream().allMatch(p -> p.state() == Participant.ParticipantState.JOINING));
 
         // 启动事件:startAll 尾发布,经装配期挂上的事件钩子收到
-        MatchModeInstanceEvent started = first.received.stream()
-                .filter(e -> e instanceof MatchModeInstanceEvent.MatchModeInstanceStarted)
+        MatchPhaseInstanceEvent started = first.received.stream()
+                .filter(e -> e instanceof MatchPhaseInstanceEvent.MatchPhaseInstanceStarted)
                 .findFirst().orElseThrow();
         assertEquals(1, started.tick(), "启动事件携带推进后的 tick");
         assertTrue(started.occurredAtMillis() > 0);
@@ -223,7 +225,7 @@ class InstanceLifecycleSmokeTest {
         List<String> log = new ArrayList<>();
         RecordingSession session = new RecordingSession("s1");
         // 每拍都请求结束:第一次通知会话,后续被护栏拦住
-        MatchModeInstance instance = instance(mode("m1",
+        MatchPhaseInstance instance = instance(phase("m1",
                 new ProbeSpec(log, null, c -> c.services.self().end(EndResult.nowhere())),
                 new ProbeSpec(log, null, null)), session, new FakePlatform());
 
@@ -241,7 +243,7 @@ class InstanceLifecycleSmokeTest {
     void throwingUpdateQuarantinesOnceAndEndsNowhere() {
         List<String> log = new ArrayList<>();
         RecordingSession session = new RecordingSession("s1");
-        MatchModeInstance instance = instance(mode("m1",
+        MatchPhaseInstance instance = instance(phase("m1",
                 new ProbeSpec(log, null, c -> {
                     throw new RuntimeException("boom");
                 }),
@@ -264,7 +266,7 @@ class InstanceLifecycleSmokeTest {
     void closeStopsReverseAndFreezesTicking() {
         List<String> log = new ArrayList<>();
         RecordingSession session = new RecordingSession("s1");
-        MatchModeInstance instance = instance(mode("m1",
+        MatchPhaseInstance instance = instance(phase("m1",
                 new ProbeSpec(log, null, null),
                 new ProbeSpec(log, null, null),
                 new ProbeSpec(log, null, null)), session, new FakePlatform());
@@ -281,7 +283,7 @@ class InstanceLifecycleSmokeTest {
         assertEquals(sizeBefore, log.size(), "closed 后不再派发");
 
         // 只读读口与容器直读口
-        MatchModeInstanceView view = instance.view();
+        MatchPhaseInstanceView view = instance.view();
         assertEquals(session.id(), view.session().id(), "只读会话视图携带所属会话 id(2.6 收窄,记 deviations)");
         assertEquals(session.roster().all(), view.session().members(), "视图成员快照与名册一致");
         assertEquals("map1", view.map().id());

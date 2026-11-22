@@ -12,7 +12,7 @@ public final class LifecycleDriver {
     }
 
     /** 装配二段:先 awake(只解析依赖)再 start(玩家可见副作用,至多一次)。 */
-    public static void begin(MatchModeInstance instance) {
+    public static void begin(MatchPhaseInstance instance) {
         instance.awakeAll();
         instance.startAll();
     }

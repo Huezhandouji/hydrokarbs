@@ -15,11 +15,11 @@ import org.junit.jupiter.api.Test;
 
 import com.hydrokarbs.engine.AttributeBag;
 import com.hydrokarbs.engine.component.ComponentDependencyException;
-import com.hydrokarbs.engine.component.MatchModeComponent;
-import com.hydrokarbs.engine.instance.MatchModeInstance;
-import com.hydrokarbs.engine.mode.MatchMode;
-import com.hydrokarbs.engine.mode.MatchModeMetadata;
-import com.hydrokarbs.engine.port.MatchModeInstanceServices;
+import com.hydrokarbs.engine.component.MatchPhaseComponent;
+import com.hydrokarbs.engine.instance.MatchPhaseInstance;
+import com.hydrokarbs.engine.phase.MatchPhase;
+import com.hydrokarbs.engine.phase.MatchPhaseMetadata;
+import com.hydrokarbs.engine.port.MatchPhaseInstanceServices;
 import com.hydrokarbs.engine.port.PlatformPort;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.Session;
@@ -45,40 +45,40 @@ class ComponentResolutionTest {
     // ── fake 组件与描述符(最小件:只为类型图与创建哨兵服务) ──────────────
 
     /** 基座:无钩子行为。 */
-    static class StubComponent extends MatchModeComponent {
-        StubComponent(String id, MatchModeInstanceServices svc) {
+    static class StubComponent extends MatchPhaseComponent {
+        StubComponent(String id, MatchPhaseInstanceServices svc) {
             super(id, svc);
         }
     }
 
     static final class Alpha extends StubComponent {
-        Alpha(String id, MatchModeInstanceServices svc) {
+        Alpha(String id, MatchPhaseInstanceServices svc) {
             super(id, svc);
         }
     }
 
     static final class Beta extends StubComponent {
-        Beta(String id, MatchModeInstanceServices svc) {
+        Beta(String id, MatchPhaseInstanceServices svc) {
             super(id, svc);
         }
     }
 
     /** 永不入表的类型:扮演「无人提供」的必需/可选依赖。 */
     static final class Missing extends StubComponent {
-        Missing(String id, MatchModeInstanceServices svc) {
+        Missing(String id, MatchPhaseInstanceServices svc) {
             super(id, svc);
         }
     }
 
     /** 最小描述符:供给面显式声明,create 记入哨兵日志(证明「造没造、按什么序造」)。 */
-    static final class StubSpec<T extends MatchModeComponent> extends MatchModeComponent.Specification<T> {
+    static final class StubSpec<T extends MatchPhaseComponent> extends MatchPhaseComponent.Specification<T> {
 
         private final Class<T> provided;
-        private final BiFunction<String, MatchModeInstanceServices, T> componentFactory;
+        private final BiFunction<String, MatchPhaseInstanceServices, T> componentFactory;
         private final List<String> creationLog;
 
         StubSpec(String label, Class<T> provided,
-                 BiFunction<String, MatchModeInstanceServices, T> componentFactory,
+                 BiFunction<String, MatchPhaseInstanceServices, T> componentFactory,
                  List<String> creationLog) {
             super(label);
             this.provided = provided;
@@ -92,7 +92,7 @@ class ComponentResolutionTest {
         }
 
         @Override
-        public T create(String id, MatchModeInstanceServices svc) {
+        public T create(String id, MatchPhaseInstanceServices svc) {
             creationLog.add(id);
             return componentFactory.apply(id, svc);
         }
@@ -118,14 +118,16 @@ class ComponentResolutionTest {
 
     // ── 构造工具 ──────────────────────────────────────────────────
 
-    private static MatchMode.Builder modeBuilder(String id) {
-        return new MatchMode.Builder(id)
-                .metadata(MatchModeMetadata.addTo(new AttributeBag.Builder(), false, 0, 100).build());
+    private static MatchPhase.Builder phaseBuilder(String id) {
+        return new MatchPhase.Builder(id)
+                .metadata(MatchPhaseMetadata.addTo(new AttributeBag.Builder(), false, 0, 100).build());
     }
 
-    private static MatchModeInstance create(MatchMode mode) {
-        return mode.createInstance(
-                new Session(new SessionSpec(new SessionId("s1"), "resolve-probe", List.of()),
+    private static MatchPhaseInstance create(MatchPhase phase) {
+        return phase.createInstance(
+                new Session(new SessionSpec(new SessionId("s1"),
+                        // ★v1.18/36号:模式位改工厂直传(纯数据桩,占位工厂)
+                        () -> new MatchPhase.Builder("resolve-probe").build(), List.of()),
                         SessionPolicy.defaults(SessionPolicy.Topology.ROTATION)),
                 new MapDefinition(java.nio.file.Path.of("map1"), AttributeBag.empty()),
                 null,
@@ -139,25 +141,25 @@ class ComponentResolutionTest {
     @Test
     void requiredDependencySatisfiedByAnotherComponentPasses() {
         List<String> creationLog = new ArrayList<>();
-        MatchMode mode = modeBuilder("ok-mode")
+        MatchPhase phase = phaseBuilder("ok-mode")
                 .addComponent("alpha", new StubSpec<>("alpha", Alpha.class, Alpha::new, creationLog)
                         .requires(Beta.class))
                 .addComponent("beta", new StubSpec<>("beta", Beta.class, Beta::new, creationLog))
                 .build();
-        assertDoesNotThrow(mode::verifyDependencies, "alpha 的必需依赖 Beta 由 beta 满足,必须通过");
+        assertDoesNotThrow(phase::verifyDependencies, "alpha 的必需依赖 Beta 由 beta 满足,必须通过");
     }
 
     /** 行 6(自环):A 声明自己提供的类型 → 仍算缺依赖,硬失败。 */
     @Test
     void selfProvidedTypeStillCountsAsMissing() {
         List<String> creationLog = new ArrayList<>();
-        MatchMode mode = modeBuilder("self-mode")
+        MatchPhase phase = phaseBuilder("self-mode")
                 .addComponent("alpha", new StubSpec<>("alpha", Alpha.class, Alpha::new, creationLog)
                         .requires(Alpha.class))
                 .addComponent("beta", new StubSpec<>("beta", Beta.class, Beta::new, creationLog))
                 .build();
         ComponentDependencyException ex = assertThrows(ComponentDependencyException.class,
-                mode::verifyDependencies, "自己不算自己的提供者,自环必须硬失败");
+                phase::verifyDependencies, "自己不算自己的提供者,自环必须硬失败");
         assertTrue(String.valueOf(ex.getMessage()).contains(Alpha.class.getName()),
                 "失败消息须点名缺的类型全名,实际:" + ex.getMessage());
     }
@@ -166,41 +168,41 @@ class ComponentResolutionTest {
     @Test
     void missingOptionalDependencyPassesSilently() {
         List<String> creationLog = new ArrayList<>();
-        MatchMode mode = modeBuilder("opt-mode")
+        MatchPhase phase = phaseBuilder("opt-mode")
                 .addComponent("alpha", new StubSpec<>("alpha", Alpha.class, Alpha::new, creationLog)
                         .requiresOptional(Missing.class))
                 .addComponent("beta", new StubSpec<>("beta", Beta.class, Beta::new, creationLog))
                 .build();
-        assertDoesNotThrow(mode::verifyDependencies, "可选依赖缺失不报错,组件运行期自查");
+        assertDoesNotThrow(phase::verifyDependencies, "可选依赖缺失不报错,组件运行期自查");
     }
 
     /** 行 5(环):互环 A↔B → 装配通过(环不检查;唤醒顺序 = 声明序,不承诺拓扑序)。 */
     @Test
     void mutualCyclePassesAssembly() {
         List<String> creationLog = new ArrayList<>();
-        MatchMode mode = modeBuilder("cycle-mode")
+        MatchPhase phase = phaseBuilder("cycle-mode")
                 .addComponent("alpha", new StubSpec<>("alpha", Alpha.class, Alpha::new, creationLog)
                         .requires(Beta.class))
                 .addComponent("beta", new StubSpec<>("beta", Beta.class, Beta::new, creationLog)
                         .requires(Alpha.class))
                 .build();
-        assertDoesNotThrow(mode::verifyDependencies, "环不检查:互为提供者的必需依赖两边都被满足");
-        MatchModeInstance instance = assertDoesNotThrow(() -> create(mode), "互环表的完整装配路径照常可用");
+        assertDoesNotThrow(phase::verifyDependencies, "环不检查:互为提供者的必需依赖两边都被满足");
+        MatchPhaseInstance instance = assertDoesNotThrow(() -> create(phase), "互环表的完整装配路径照常可用");
         assertEquals(List.of("alpha", "beta"), creationLog, "组件按声明序创建(环内先后未定义——不得依赖)");
         assertNotNull(instance);
     }
 
     /** 行 3(失败形态):失败消息点名模式 id、组件 id、缺的类型全名。 */
     @Test
-    void failureMessageNamesModeComponentAndMissingType() {
+    void failureMessageNamesPhaseComponentAndMissingType() {
         List<String> creationLog = new ArrayList<>();
-        MatchMode mode = modeBuilder("mode-x")
+        MatchPhase phase = phaseBuilder("mode-x")
                 .addComponent("alpha", new StubSpec<>("alpha", Alpha.class, Alpha::new, creationLog)
                         .requires(Missing.class))
                 .addComponent("beta", new StubSpec<>("beta", Beta.class, Beta::new, creationLog))
                 .build();
         ComponentDependencyException ex = assertThrows(ComponentDependencyException.class,
-                mode::verifyDependencies);
+                phase::verifyDependencies);
         String message = String.valueOf(ex.getMessage());
         assertTrue(message.contains("mode-x"), "消息必须点名模式 id,实际:" + message);
         assertTrue(message.contains("alpha"), "消息必须点名组件 id,实际:" + message);
@@ -212,7 +214,7 @@ class ComponentResolutionTest {
     void createInstanceVerifiesFirstAndCannotBeBypassed() {
         // 坏表:校验必须发生在「造任何组件」之前——哨兵日志保持为空即证
         List<String> badLog = new ArrayList<>();
-        MatchMode bad = modeBuilder("bad-mode")
+        MatchPhase bad = phaseBuilder("bad-mode")
                 .addComponent("alpha", new StubSpec<>("alpha", Alpha.class, Alpha::new, badLog)
                         .requires(Missing.class))
                 .addComponent("beta", new StubSpec<>("beta", Beta.class, Beta::new, badLog))
@@ -223,12 +225,12 @@ class ComponentResolutionTest {
 
         // 好表:返回实例且组件按声明序造出
         List<String> goodLog = new ArrayList<>();
-        MatchMode good = modeBuilder("good-mode")
+        MatchPhase good = phaseBuilder("good-mode")
                 .addComponent("alpha", new StubSpec<>("alpha", Alpha.class, Alpha::new, goodLog)
                         .requires(Beta.class))
                 .addComponent("beta", new StubSpec<>("beta", Beta.class, Beta::new, goodLog))
                 .build();
-        MatchModeInstance instance = create(good);
+        MatchPhaseInstance instance = create(good);
         assertNotNull(instance, "好表返回实例");
         assertEquals(List.of("alpha", "beta"), goodLog, "组件按声明序创建——校验确实放行了装配");
         assertEquals("good-mode", instance.id().value().substring(0, "good-mode".length()),

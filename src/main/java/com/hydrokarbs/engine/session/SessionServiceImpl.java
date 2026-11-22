@@ -24,16 +24,15 @@ import com.hydrokarbs.engine.AttributeBag;
 import com.hydrokarbs.engine.EngineTicker;
 import com.hydrokarbs.engine.component.SessionComponent;
 import com.hydrokarbs.engine.event.SessionEvent;
-import com.hydrokarbs.engine.instance.MatchModeInstance;
-import com.hydrokarbs.engine.mode.MatchMode;
-import com.hydrokarbs.engine.mode.MatchModeMetadata;
-import com.hydrokarbs.engine.mode.MatchModeRegistry;
+import com.hydrokarbs.engine.instance.MatchPhaseInstance;
+import com.hydrokarbs.engine.phase.MatchPhase;
+import com.hydrokarbs.engine.phase.MatchPhaseMetadata;
+import com.hydrokarbs.engine.phase.MatchPhaseProvider;
 import com.hydrokarbs.engine.port.EngineServices;
 import com.hydrokarbs.engine.port.JoinAdmission;
 import com.hydrokarbs.engine.port.JoinContext;
 import com.hydrokarbs.engine.port.JoinDecision;
-import com.hydrokarbs.engine.port.MatchModeInstanceAccess;
-import com.hydrokarbs.engine.port.ModeLookup;
+import com.hydrokarbs.engine.port.MatchPhaseInstanceAccess;
 import com.hydrokarbs.engine.port.SessionEventPort;
 import com.hydrokarbs.engine.port.SessionPort;
 import com.hydrokarbs.engine.port.SessionServices;
@@ -60,11 +59,10 @@ public final class SessionServiceImpl implements SessionService {
     /** 世界准备超时(秒,防护④,§3.5)。 */
     private static final long WORLD_PREPARE_TIMEOUT_SECONDS = 30L;
 
-    private final ModeLookup modes;
     private final WorldPort worlds;
     private final MapRegistry maps;
     private final SessionPolicy policy;
-    private final String fallbackModeId;
+    private final MatchPhaseProvider fallbackPhase;    // ★v1.18/36号:null = 无回退(结束即散,31 号空串语义的等价载体)
     private final EngineServices engineServices;
     private final Executor mainExecutor;
     private final Consumer<Collection<UUID>> hubRelocator;
@@ -81,11 +79,10 @@ public final class SessionServiceImpl implements SessionService {
     private final SessionDrive drive = new SessionDrive();
 
     private SessionServiceImpl(Builder builder) {
-        this.modes = builder.modes;
         this.worlds = builder.worlds;
         this.maps = builder.maps;
         this.policy = builder.policy;
-        this.fallbackModeId = builder.fallbackModeId;
+        this.fallbackPhase = builder.fallbackPhase;
         this.engineServices = builder.engineServices;
         this.mainExecutor = builder.mainExecutor;
         this.hubRelocator = builder.hubRelocator;
@@ -101,7 +98,7 @@ public final class SessionServiceImpl implements SessionService {
     /**
      * 创建会话并装配会话级组件(★v4/§3.8;顺序是规格的一部分):建骨架 → 注册表
      * bind 逐 Spec 冻结快照 → 依赖校验 → 声明序造件(构造期注入 svc)→ 事件钩子
-     * 桥接 → awake → start → 发创建事件 → 首次 {@code switchMode};组件先于首个
+     * 桥接 → awake → start → 发创建事件 → 首次 {@code switchPhase};组件先于首个
      * 实例就绪(首实例的组件才查得到)。装配期任何一步抛 → 会话创建失败(响亮):
      * 记 SEVERE 后原样上抛,不入存活表(与运行期隔离不可混淆:坏组件不得带着起跑)。
      */
@@ -125,26 +122,35 @@ public final class SessionServiceImpl implements SessionService {
         }
         session.bindDrive(drive);
         sessions.put(spec.id(), session);
-        session.events().publish(SessionEvent.SessionCreated.of(spec.id(), spec.initialModeId()));
-        log.log(Level.INFO, "Session {0} created (topology {1}, initial mode ''{2}'', {3} session component(s), {4} live)",
-                new Object[] { spec.id().value(), policy.topology(), spec.initialModeId(),
+        session.events().publish(SessionEvent.SessionCreated.of(spec.id()));
+        log.log(Level.INFO, "Session {0} created (topology {1}, {2} session component(s), {3} live)",
+                new Object[] { spec.id().value(), policy.topology(),
                         spec.sessionComponents().size(), sessions.size() });
-        // 首切装配初始模式(不受最短驻留限制);空/未注册 → WARN + 泊回退(★v1.13/31 号:
-        // 不再「无实例驻留」;泊回退记切换时刻,窗口内后补切换被防护①拒,可传 force)。
+        // 首切装配初始模式(不受最短驻留限制);未配置(null)/工厂产出坏模板 → WARN +
+        // 泊回退(★v1.13/31 号口径不变:不再「无实例驻留」,泊回退记切换时刻,窗口内
+        // 后补切换被防护①拒,可传 force)。★v1.18/36号:原「空串/未注册」位随注册面
+        // 消亡——null = 未配置的等价裁决,无工厂可切故不发起注定失败的首切,与首切
+        // 失败同路泊回退。
         // 所有权判据(31 号复审 S1):本回调只接管「同步段被拒/A6 失败」(完结时 RUNNING
         // 且无挂起计划);B 段失败/隔离/解散各有归属,重入 → 双重回退 → 误 SEVERE 解散。
-        beginSwitch(session, MatchModeSelection.of(spec.initialModeId()), Handoff.empty(), EndResult.nowhere())
-                .whenComplete((result, err) -> {
-                    if (!(result instanceof SwitchResult.Rejected rejected)) {
-                        return;
-                    }
-                    if (session.state() != SessionState.RUNNING || session.pendingSwitch() != null) {
-                        return;             // 已由 rollback/onQuarantine/dissolveNow 接管(所有权判据,见上注)
-                    }
-                    log.log(Level.WARNING, "Session {0} initial mode ''{1}'' missing or unregistered, parking on fallback: {2}",
-                            new Object[] { spec.id().value(), spec.initialModeId(), rejected.detail() });
-                    fallbackSwitch(session, EndResult.nowhere());
-                });
+        if (spec.initialPhase() != null) {
+            beginSwitch(session, MatchPhaseSelection.of(spec.initialPhase()), Handoff.empty(), EndResult.nowhere())
+                    .whenComplete((result, err) -> {
+                        if (!(result instanceof SwitchResult.Rejected rejected)) {
+                            return;
+                        }
+                        if (session.state() != SessionState.RUNNING || session.pendingSwitch() != null) {
+                            return;             // 已由 rollback/onQuarantine/dissolveNow 接管(所有权判据,见上注)
+                        }
+                        log.log(Level.WARNING, "Session {0} initial phase rejected, parking on fallback: {1}",
+                                new Object[] { spec.id().value(), rejected.detail() });
+                        fallbackSwitch(session, EndResult.nowhere());
+                    });
+        } else {
+            log.log(Level.WARNING, "Session {0} initial phase not configured, parking on fallback",
+                    spec.id().value());
+            fallbackSwitch(session, EndResult.nowhere());
+        }
         return session;
     }
 
@@ -199,13 +205,13 @@ public final class SessionServiceImpl implements SessionService {
     // ── SessionService:切换(公共入口 = 外部调用,触发来源①) ──────────
 
     @Override
-    public CompletableFuture<SwitchResult> switchMode(SessionId id, MatchModeSelection target, Handoff payload) {
+    public CompletableFuture<SwitchResult> switchPhase(SessionId id, MatchPhaseSelection target, Handoff payload) {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(target, "target");
         Session session = sessions.get(id);
         if (session == null) {
             return CompletableFuture.completedFuture(
-                    rejected(SwitchResult.Reason.REJECTED_BY_TARGET_MODE, "会话不存在: " + id.value()));
+                    rejected(SwitchResult.Reason.REJECTED_BY_TARGET_PHASE, "会话不存在: " + id.value()));
         }
         return beginSwitch(session, target, payload, EndResult.nowhere());
     }
@@ -216,12 +222,12 @@ public final class SessionServiceImpl implements SessionService {
      * 切换统一内核(外部调用/自动切换/回退递归殊途同归于本方法,§3.2)。
      * 同步段全部为内存只读检查;通过后挂占位计划并异步准备世界。
      */
-    private CompletableFuture<SwitchResult> beginSwitch(Session session, MatchModeSelection target,
+    private CompletableFuture<SwitchResult> beginSwitch(Session session, MatchPhaseSelection target,
                                                          Handoff payload, EndResult cause) {
         CompletableFuture<SwitchResult> future = new CompletableFuture<>();
         // 守卫:防护②前半(重入)与解散互斥
         if (session.state() == SessionState.DISSOLVING) {
-            future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_MODE,
+            future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_PHASE,
                     "会话 " + session.id().value() + " 正在解散,拒绝切换"));
             return future;
         }
@@ -230,13 +236,13 @@ public final class SessionServiceImpl implements SessionService {
                     "会话 " + session.id().value() + " 切换进行中,重入被拒"));
             return future;
         }
-        // A1 目标模式在册
-        MatchMode mode;
+        // A1 目标模式构建(★v1.18/36号:目录查询整段退场,目标模式 = 直传工厂现 build
+        // 的新聚合;工厂抛异常 = A1 拒,旧实例毫发无损)
+        MatchPhase phase;
         try {
-            mode = modes.require(target.modeId());
+            phase = target.provider().build();
         } catch (RuntimeException e) {
-            future.complete(new SwitchResult.Rejected(SwitchResult.Reason.MODE_NOT_FOUND,
-                    target.modeId() + " 未注册: " + e.getMessage()));
+            future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_PHASE, "目标模式构建失败: " + e.getMessage()));
             return future;
         }
         // A2 能力校验已随能力标签机制退场(★v1.7/25 号):外部能力硬依赖改由会话组件
@@ -244,14 +250,14 @@ public final class SessionServiceImpl implements SessionService {
         // A3 地图解析(指定地图用之;否则按模式标签挑一张,最小实现取装载序第一张)
         MapDefinition map;
         try {
-            map = resolveMap(session, mode, target);
+            map = resolveMap(session, phase, target);
         } catch (PrecheckFailure e) {
-            future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_MODE, e.getMessage()));
+            future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_PHASE, e.getMessage()));
             return future;
         }
         // A3 后半:对全组件表逐个地图适配检查,任何非空 → 拒绝(问题清单进 detail)
         List<String> problems = new ArrayList<>();
-        for (Map.Entry<String, MatchMode.ComponentEntry> entry : mode.components().entrySet()) {
+        for (Map.Entry<String, MatchPhase.ComponentEntry> entry : phase.components().entrySet()) {
             List<String> issues = entry.getValue().mapCheck().apply(map);
             if (issues != null) {
                 for (String issue : issues) {
@@ -260,25 +266,25 @@ public final class SessionServiceImpl implements SessionService {
             }
         }
         if (!problems.isEmpty()) {
-            future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_MODE,
+            future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_PHASE,
                     "地图适配检查未通过(" + map.id() + "): " + problems));
             return future;
         }
         // A4 人数窗(豁免只放开下限;上限不豁免)
         int size = session.roster().size();
-        if (size > MatchModeMetadata.maxParticipants(mode.meta())
-                || (!target.force() && size < MatchModeMetadata.minParticipants(mode.meta()))) {
-            future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_MODE,
-                    "人数窗外: 在册 " + size + ",目标窗口 [" + MatchModeMetadata.minParticipants(mode.meta())
-                            + ", " + MatchModeMetadata.maxParticipants(mode.meta()) + "]"
+        if (size > MatchPhaseMetadata.maxParticipants(phase.meta())
+                || (!target.force() && size < MatchPhaseMetadata.minParticipants(phase.meta()))) {
+            future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_PHASE,
+                    "人数窗外: 在册 " + size + ",目标窗口 [" + MatchPhaseMetadata.minParticipants(phase.meta())
+                            + ", " + MatchPhaseMetadata.maxParticipants(phase.meta()) + "]"
                             + (target.force() ? "(豁免下限)" : "")));
             return future;
         }
         // A5 依赖校验(防御性二次:注册闸已验,这里失败即拒绝、旧实例毫发无损)
         try {
-            mode.verifyDependencies();
+            phase.verifyDependencies();
         } catch (RuntimeException e) {
-            future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_MODE,
+            future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_PHASE,
                     "目标模式依赖校验失败: " + e.getMessage()));
             return future;
         }
@@ -288,13 +294,13 @@ public final class SessionServiceImpl implements SessionService {
             if (remaining > 0) {
                 log.log(Level.WARNING, "Session {0} switch rejected, min dwell: {1} ticks left, {2} required",
                         new Object[] { session.id().value(), remaining, policy.minDwellTicks() });
-                future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_MODE,
+                future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_PHASE,
                         "驻留不足,剩 " + remaining + " tick(要求 " + policy.minDwellTicks() + ")"));
                 return future;
             }
         }
         // A6 异步世界准备:先挂占位计划(阻止切换窗口内的并发请求),就绪后由节拍器执行
-        PendingSwitch plan = new PendingSwitch(future, mode, map,
+        PendingSwitch plan = new PendingSwitch(future, phase, map,
                 payload == null ? Handoff.empty() : payload, target, cause, session.ticks());
         session.setPendingSwitch(plan);
         worlds.acquire(map, session.id())
@@ -314,20 +320,20 @@ public final class SessionServiceImpl implements SessionService {
         }
         if (err != null || handle == null) {
             session.clearPendingSwitch();
-            plan.future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_MODE,
+            plan.future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_PHASE,
                     "世界副本准备失败" + (err != null ? ": " + err : "")));
             return;
         }
         plan.world = handle;
         plan.worldReady = true;
-        String fromMode = session.currentInstance().map(MatchModeInstance::modeId).orElse("");
+        String fromPhase = session.currentInstance().map(MatchPhaseInstance::phaseId).orElse("");
         session.transitionTo(SessionState.SWITCHING);
-        session.events().publish(SessionEvent.ModeSwitchStarted.of(session.id(), fromMode, plan.mode.id()));
+        session.events().publish(SessionEvent.PhaseSwitchStarted.of(session.id(), fromPhase, plan.phase.id()));
     }
 
     /** A3 地图解析:指定地图用之;否则按模式标签 × 会话地图池过滤(空 mapTags = 通配,
-     *  单一判据经 MatchModeRegistry.matchesTags,31 号决策 B);空集拒绝,非空取装载序第一张。 */
-    private MapDefinition resolveMap(Session session, MatchMode mode, MatchModeSelection target) {
+     *  单一判据经 MatchPhase#matchesMapTags,31 号决策 B);空集拒绝,非空取装载序第一张。 */
+    private MapDefinition resolveMap(Session session, MatchPhase phase, MatchPhaseSelection target) {
         if (target.mapId().isPresent()) {
             String mapId = target.mapId().get();
             MapDefinition specified = maps.byId(mapId).orElse(null);
@@ -339,7 +345,7 @@ public final class SessionServiceImpl implements SessionService {
         List<String> pool = session.spec().mapPool();
         List<MapDefinition> candidates = new ArrayList<>();
         for (MapDefinition candidate : maps.all()) {
-            if (!MatchModeRegistry.matchesTags(mode, candidate)) {
+            if (!phase.matchesMapTags(candidate)) {
                 continue;
             }
             if (!pool.isEmpty() && !pool.contains(candidate.id())) {
@@ -348,7 +354,7 @@ public final class SessionServiceImpl implements SessionService {
             candidates.add(candidate);
         }
         if (candidates.isEmpty()) {
-            throw new PrecheckFailure("无可用地图: 模式标签 " + mode.mapTags()
+            throw new PrecheckFailure("无可用地图: 模式标签 " + phase.mapTags()
                     + (pool.isEmpty() ? "" : ",会话地图池 " + pool));
         }
         return candidates.get(0);       // 最小实现:装载序第一张(自动挑图的占位策略)
@@ -374,25 +380,25 @@ public final class SessionServiceImpl implements SessionService {
      */
     private void executeB(Session session, PendingSwitch plan) {
         session.clearPendingSwitch();       // 取走执行(此后重入守卫恢复生效)
-        String fromMode = session.currentInstance().map(MatchModeInstance::modeId).orElse("");
+        String fromPhase = session.currentInstance().map(MatchPhaseInstance::phaseId).orElse("");
         // 防护③:准备期人数漂移(非豁免且窗口外 → 中止,旧实例未动)
         int size = session.roster().size();
-        AttributeBag meta = plan.mode.meta();
-        if (size > MatchModeMetadata.maxParticipants(meta)
-                || (!plan.forced() && size < MatchModeMetadata.minParticipants(meta))) {
+        AttributeBag meta = plan.phase.meta();
+        if (size > MatchPhaseMetadata.maxParticipants(meta)
+                || (!plan.forced() && size < MatchPhaseMetadata.minParticipants(meta))) {
             session.transitionTo(SessionState.RUNNING);
-            plan.future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_MODE,
-                    "执行前人数重校验失败: 在册 " + size + ",窗口 [" + MatchModeMetadata.minParticipants(meta)
-                            + ", " + MatchModeMetadata.maxParticipants(meta) + "]"));
+            plan.future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_PHASE,
+                    "执行前人数重校验失败: 在册 " + size + ",窗口 [" + MatchPhaseMetadata.minParticipants(meta)
+                            + ", " + MatchPhaseMetadata.maxParticipants(meta) + "]"));
             return;
         }
         try {
             // B1 交接出局(状态尚完整,只准写交接载荷)
             Handoff outgoing = session.currentInstance()
-                    .map(MatchModeInstance::dispatchHandoff)
+                    .map(MatchPhaseInstance::dispatchHandoff)
                     .orElseGet(Handoff::empty);
             // B2 幂等清场(唯一清场入口:组件逆序停用 → 登记资源回收 → 清总线)
-            session.currentInstance().ifPresent(MatchModeInstance::close);
+            session.currentInstance().ifPresent(MatchPhaseInstance::close);
             // B3 合并:外部载荷覆盖旧实例自报(方向写反 = 外部指令被旧实例劫持)
             Handoff merged = Handoff.merge(outgoing, plan.payload);
             // ★v1.9(27 号)B3.5 同世界清场,先行于 B4 组件摆放:判据 = World 引用相等(==;
@@ -406,7 +412,7 @@ public final class SessionServiceImpl implements SessionService {
                 clearWorldQuietly(current.world(), plan.world.world(), session.id());
             }
             // B4 造新实例并两段生效(名册原地位移经入场裁决触发点①)
-            MatchModeInstance next = plan.mode.createInstance(
+            MatchPhaseInstance next = plan.phase.createInstance(
                     session, plan.map, plan.world, merged, engineServices);
             next.awakeAll();
             try {
@@ -422,10 +428,10 @@ public final class SessionServiceImpl implements SessionService {
                 session.setCurrentInstance(next);
                 session.recordSwitchTick(session.ticks());
                 session.transitionTo(SessionState.RUNNING);
-                session.events().publish(SessionEvent.ModeSwitchCompleted.of(
-                        session.id(), fromMode, plan.mode.id()));
+                session.events().publish(SessionEvent.PhaseSwitchCompleted.of(
+                        session.id(), fromPhase, plan.phase.id()));
                 plan.future.complete(new SwitchResult.Succeeded(
-                        session.id(), fromMode, plan.mode.id(), plan.cause));
+                        session.id(), fromPhase, plan.phase.id(), plan.cause));
             } finally {
                 // 释放旧句柄(§3.7:切换完成之后;§14.19);同图复用句柄未换,计数减一
                 // 仍 >0,端口零卸载——等价无释放。
@@ -450,8 +456,8 @@ public final class SessionServiceImpl implements SessionService {
      *  ——回退目标再失败即二级解散终止,无循环死锁)。 */
     private void rollback(Session session, PendingSwitch plan, Throwable cause) {
         log.log(Level.SEVERE, "Switch failed, falling back: session " + session.id().value()
-                + " target " + plan.mode.id(), cause);
-        plan.future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_MODE,
+                + " target " + plan.phase.id(), cause);
+        plan.future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_PHASE,
                 "目标模式装配失败: " + cause.getMessage()));
         if (session.state() == SessionState.SWITCHING) {
             session.transitionTo(SessionState.RUNNING);    // 旧实例已清、当前无实例,回常态再递归
@@ -480,11 +486,12 @@ public final class SessionServiceImpl implements SessionService {
     }
 
     /**
-     * 一级回退(★v1.13/31 号单点收敛):递归切换到配置注入的回退模式(源码零字面量;
-     * 带豁免绕过人数下限与最短驻留——服务不变式;cause 仅来源语义)。回退无效(空串/
-     * 未注册,只可能是配置错误)或被拒/异常 → SEVERE + 即时二级解散。
-     * 重入护栏(31 号复审 S1):解散中或已有切换在途(SWITCHING/挂起计划,含他路回退)
-     * 时 no-op——同一失败只许一个回退归属,重入则误走解散分支(ENDING 不在护栏集)。
+     * 一级回退(★v1.13/31 号单点收敛):递归切换到装配注入的回退工厂(源码零字面量;
+     * 带豁免绕过人数下限与最短驻留——服务不变式;cause 仅来源语义)。★v1.18/36号:
+     * 回退模式 = 直传工厂(未注入 null = 只可能是配置错误)或被拒/异常 → SEVERE +
+     * 即时二级解散。重入护栏(31 号复审 S1):解散中或已有切换在途(SWITCHING/挂起计划,
+     * 含他路回退)时 no-op——同一失败只许一个回退归属,重入则误走解散分支
+     * (ENDING 不在护栏集)。
      */
     private void fallbackSwitch(Session session, EndResult cause) {
         if (session.state() == SessionState.DISSOLVING
@@ -492,14 +499,14 @@ public final class SessionServiceImpl implements SessionService {
                 || session.pendingSwitch() != null) {
             return;                     // 解散进行中/另有切换在途(含他路发起的回退):不重入(护栏见方法注)
         }
-        if (fallbackModeId.isBlank()) {
-            log.log(Level.SEVERE, "Session {0} has no valid fallback mode, dissolving",
+        if (fallbackPhase == null) {
+            log.log(Level.SEVERE, "Session {0} has no valid fallback phase, dissolving",
                     session.id().value());
             dissolveNow(session, DissolveReason.FALLBACK_DISSOLVE);
             return;
         }
         CompletableFuture<SwitchResult> fallback = beginSwitch(session,
-                new MatchModeSelection(fallbackModeId, Optional.empty(), true),
+                new MatchPhaseSelection(fallbackPhase, Optional.empty(), true),
                 Handoff.empty(), cause);
         fallback.whenComplete((result, err) -> {
             if (err != null || result instanceof SwitchResult.Rejected) {
@@ -514,13 +521,15 @@ public final class SessionServiceImpl implements SessionService {
         });
     }
 
-    // ── 自动切换(触发来源②③:节拍器在 ENDING 后的下一 tick 驱动) ─────────
+    // ── 自动切换(触发来源②:节拍器在 ENDING 后的下一 tick 驱动;★v1.18/36号:
+    //    原③(实例组件切换口)随其实例级入口退场) ─────────────────────────
 
     /**
-     * ENDING 处置:读结束请求的显式意图;无显式去向回落回退模式(★v1.13/31 号:
-     * 缺省去向管线退场)。回退链三步:空串先行即散(直呼 fallbackSwitch,即时解散
-     * 不等驻留,消灭每拍 A1 拒绝空转)→ 驻留不足回填重试(节流,铁律 6:防回退环
-     * 风暴,每窗口至多一轮)→ 驻留已满带原因 force 切回退(豁免人数下限)。
+     * ENDING 处置:读结束请求的显式意图;无显式去向回落回退工厂(★v1.13/31 号:
+     * 缺省去向管线退场)。回退链三步:未注入回退先行即散(直呼 fallbackSwitch,即时
+     * 解散不等驻留,消灭每拍 A1 拒绝空转;★v1.18/36号 空串载体改 null 工厂)→ 驻留
+     * 不足回填重试(节流,铁律 6:防回退环风暴,每窗口至多一轮)→ 驻留已满带原因
+     * force 切回退(豁免人数下限)。
      * 机械闸门:调用栈必经节拍器(防护②后半),否则拒绝发起并保留请求待下一拍。
      */
     private void driveAutoSwitch(Session session) {
@@ -546,8 +555,9 @@ public final class SessionServiceImpl implements SessionService {
             });
             return;
         }
-        // 无显式去向:空串先行即散 + 驻留预检 + 回退(三步,31 号)
-        if (fallbackModeId.isBlank()) {
+        // 无显式去向:未注入回退先行即散 + 驻留预检 + 回退(三步,31 号;★v1.18/36号
+        // 空串载体改 null 工厂)
+        if (fallbackPhase == null) {
             fallbackSwitch(session, result);
             return;
         }
@@ -577,7 +587,7 @@ public final class SessionServiceImpl implements SessionService {
         if (session.state() == SessionState.DISSOLVING) {
             return new JoinResult.Rejected("dissolving", "会话 " + id.value() + " 正在解散,拒绝加入");
         }
-        MatchModeInstance current = session.currentInstance().orElse(null);
+        MatchPhaseInstance current = session.currentInstance().orElse(null);
         if (current == null || session.state() != SessionState.RUNNING) {
             // 无实例或切换中:名册照常登记,入场裁决推迟到新实例装配的触发点①(§3.2.1)
             registerMember(session, player);
@@ -589,7 +599,7 @@ public final class SessionServiceImpl implements SessionService {
                 ? gate.admit(player, new JoinContext(JoinContext.Trigger.MID_JOIN, session.id()))
                 : new JoinDecision(JoinDecision.Kind.ADMIT, null);
         if (decision.kind() == JoinDecision.Kind.REJECT) {
-            return new JoinResult.Rejected("rejected-by-mode",
+            return new JoinResult.Rejected("rejected-by-phase",
                     decision.reason() != null ? decision.reason() : "实例入场裁决拒绝");
         }
         registerMember(session, player);
@@ -657,7 +667,7 @@ public final class SessionServiceImpl implements SessionService {
         List<UUID> members = session.roster().all().stream().map(SessionMember::uuid).toList();
         try {
             try {
-                session.currentInstance().ifPresent(MatchModeInstance::close);
+                session.currentInstance().ifPresent(MatchPhaseInstance::close);
             } catch (Throwable t) {
                 log.log(Level.WARNING, "Instance close threw on dissolve, continuing: " + session.id().value(), t);
             }
@@ -699,7 +709,7 @@ public final class SessionServiceImpl implements SessionService {
             sessions.remove(session.id());
             session.events().publish(SessionEvent.SessionDissolved.of(session.id(), reason));
             if (reason == DissolveReason.FALLBACK_DISSOLVE) {
-                log.log(Level.SEVERE, "Session {0} fallback mode also failed, dissolved",
+                log.log(Level.SEVERE, "Session {0} fallback phase also failed, dissolved",
                         session.id().value());
             } else {
                 log.log(Level.INFO, "Session {0} dissolved (reason {1}, {2} member(s) relocated)",
@@ -716,7 +726,7 @@ public final class SessionServiceImpl implements SessionService {
         }
         plan.aborted = true;
         session.clearPendingSwitch();
-        plan.future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_MODE, why));
+        plan.future.complete(rejected(SwitchResult.Reason.REJECTED_BY_TARGET_PHASE, why));
     }
 
     private static SwitchResult.Rejected rejected(SwitchResult.Reason code, String detail) {
@@ -734,7 +744,7 @@ public final class SessionServiceImpl implements SessionService {
 
     /**
      * 会话自面({@link SessionPort})实现体,每会话一份。读口现取;两个行动口(D8)
-     * 镜像实例级:requestSwitch 与 switchMode 同一实现(受最短驻留与重入约束,§3.5),
+     * 镜像实例级:requestSwitch 与 switchPhase 同一实现(受最短驻留与重入约束,§3.5),
      * requestDissolve 幂等。仅会话级组件与内核可调——svc 不给其他方。
      */
     private final class SessionPortImpl implements SessionPort {
@@ -766,20 +776,20 @@ public final class SessionServiceImpl implements SessionService {
         }
 
         @Override
-        public Optional<MatchModeInstanceAccess> currentInstance() {
+        public Optional<MatchPhaseInstanceAccess> currentInstance() {
             // ★ 现取不缓存:empty 覆盖「无实例」与 ENDING/SWITCHING 间隙两种合法情况,
             // 不回落到旧实例(14.27);引用由调用方当场消费,不得越过切换缓存
             if (session.state() != SessionState.RUNNING) {
                 return Optional.empty();
             }
-            return session.currentInstance().map(MatchModeInstance::access);
+            return session.currentInstance().map(MatchPhaseInstance::access);
         }
 
         @Override
-        public void requestSwitch(MatchModeSelection target, Handoff payload) {
-            // 与 switchMode 同一实现(§3.8):统一走 beginSwitch;请求口不带豁免——载荷
+        public void requestSwitch(MatchPhaseSelection target, Handoff payload) {
+            // 与 switchPhase 同一实现(§3.8):统一走 beginSwitch;请求口不带豁免——载荷
             // 选区中的豁免标记被剥离(§3.5:组件引发的切换计入最短驻留);被拒仅记日志。
-            beginSwitch(session, new MatchModeSelection(target.modeId(), target.mapId(), false),
+            beginSwitch(session, new MatchPhaseSelection(target.provider(), target.mapId(), false),
                     payload == null ? Handoff.empty() : payload, EndResult.nowhere());
         }
 
@@ -837,7 +847,7 @@ public final class SessionServiceImpl implements SessionService {
             // abortPending 同步完结 future——首切 create 回调可能已按所有权判据(31 号 S1)
             // 发起回退,其 SWITCHING 不得被下方归一化拽回 RUNNING(否则 B5 自迁移抛异常)。
             try {
-                session.currentInstance().ifPresent(MatchModeInstance::close);
+                session.currentInstance().ifPresent(MatchPhaseInstance::close);
             } catch (Throwable t) {
                 log.log(Level.WARNING, "Instance close threw on quarantine, continuing: " + session.id().value(), t);
             }
@@ -854,11 +864,10 @@ public final class SessionServiceImpl implements SessionService {
     /** 装配构造器:必填项缺失在 {@link #build()} 响亮抛。 */
     public static final class Builder {
 
-        private ModeLookup modes;
         private WorldPort worlds;
         private MapRegistry maps;
         private SessionPolicy policy;
-        private String fallbackModeId;
+        private MatchPhaseProvider fallbackPhase;
         private EngineServices engineServices;
         private Executor mainExecutor = Runnable::run;
         private Consumer<Collection<UUID>> hubRelocator = members -> { };
@@ -867,12 +876,6 @@ public final class SessionServiceImpl implements SessionService {
         private Consumer<World> hubWorldClearer = world -> { };              // ★v1.9(27 号):默认 no-op
         private Consumer<SessionEvent> sessionEventMirror;
         private Logger logger = Logger.getLogger(SessionServiceImpl.class.getName());
-
-        /** 模式查询口(生产 = 模式注册表;测试 = 可控假实现)。 */
-        public Builder modes(ModeLookup modes) {
-            this.modes = Objects.requireNonNull(modes, "modes");
-            return this;
-        }
 
         /** 世界端口(2.4 前注入占位实现,接口不变)。 */
         public Builder worlds(WorldPort worlds) {
@@ -892,12 +895,14 @@ public final class SessionServiceImpl implements SessionService {
         }
 
         /**
-         * 回退模式 id(配置注入,引擎零字面量;§14.21)。★v1.13/31 号:默认值 = 出厂
-         * 空模式 id(SPI 注册兜底);空串/未注册 = <b>无效回退</b>——回退需求时
-         * SEVERE + 强制解散(fallbackSwitch 单点判据);仅 {@code null} 视为装配缺失。
+         * 回退模式工厂(★v1.18/36号:原 id 字符串载体退场,装配直引注入;§14.21 引擎
+         * 零字面量)。null = <b>不回退</b>——回退需求时 SEVERE + 强制解散
+         * (fallbackSwitch 单点判据);31 号「空串先行即散」语义的等价载体,<b>未设与
+         * 显式传 null 同义 = 即散</b>(故 setter 不做非空校验、build 亦不查缺失);
+         * 非 null 工厂产出坏模板走回退被拒 → 二级解散,同收敛。
          */
-        public Builder fallbackModeId(String fallbackModeId) {
-            this.fallbackModeId = Objects.requireNonNull(fallbackModeId, "fallbackModeId");
+        public Builder fallbackPhase(MatchPhaseProvider fallbackPhase) {
+            this.fallbackPhase = fallbackPhase;   // null 合法 = 不回退(即散),见方法注
             return this;
         }
 
@@ -965,15 +970,14 @@ public final class SessionServiceImpl implements SessionService {
 
         public SessionServiceImpl build() {
             StringBuilder missing = new StringBuilder();
-            if (modes == null) missing.append("modes ");
             if (worlds == null) missing.append("worlds ");
             if (maps == null) missing.append("maps ");
             if (policy == null) missing.append("policy ");
-            if (fallbackModeId == null) missing.append("fallbackModeId ");   // 空串合法(无效回退语义,31 号),仅 null 缺失
             if (engineServices == null) missing.append("engineServices ");
             if (!missing.isEmpty()) {
                 throw new IllegalStateException("SessionServiceImpl 依赖缺失: " + missing);
             }
+            // fallbackPhase 不查缺失:null 合法 = 即散(31 号空串语义等价,见 setter 注)
             return new SessionServiceImpl(this);
         }
     }

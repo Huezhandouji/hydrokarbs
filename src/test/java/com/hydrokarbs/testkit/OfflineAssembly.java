@@ -7,10 +7,10 @@ import java.util.Map;
 import java.util.logging.Logger;
 
 import com.hydrokarbs.engine.AttributeBag;
-import com.hydrokarbs.engine.component.MatchModeComponent;
-import com.hydrokarbs.engine.instance.MatchModeInstance;
-import com.hydrokarbs.engine.mode.MatchMode;
-import com.hydrokarbs.engine.mode.MatchModeMetadata;
+import com.hydrokarbs.engine.component.MatchPhaseComponent;
+import com.hydrokarbs.engine.instance.MatchPhaseInstance;
+import com.hydrokarbs.engine.phase.MatchPhase;
+import com.hydrokarbs.engine.phase.MatchPhaseMetadata;
 import com.hydrokarbs.engine.port.EngineServices;
 import com.hydrokarbs.engine.port.PlatformPort;
 import com.hydrokarbs.engine.session.EndResult;
@@ -47,10 +47,12 @@ public final class OfflineAssembly {
         /** 结束请求记录:(实例 id 尾段, 去向描述)。 */
         public final List<String> endNotices = new ArrayList<>();
         /** 原始结束请求记录(实例, 结果)。 */
-        public final List<Map.Entry<MatchModeInstance, EndResult>> rawEndNotices = new ArrayList<>();
+        public final List<Map.Entry<MatchPhaseInstance, EndResult>> rawEndNotices = new ArrayList<>();
 
         public RecordingSession(String id, SessionMember... members) {
-            super(new SessionSpec(new SessionId(id), "recording-probe", List.of()),
+            // ★v1.18/36号:模式位改工厂直传(记录桩不驱动切换,占位工厂)
+            super(new SessionSpec(new SessionId(id),
+                    () -> new MatchPhase.Builder("recording-probe").build(), List.of()),
                     SessionPolicy.defaults(SessionPolicy.Topology.ROTATION));
             for (SessionMember member : members) {
                 roster().join(member.uuid(), member.joinedAtMillis());
@@ -58,14 +60,15 @@ public final class OfflineAssembly {
         }
 
         @Override
-        public void instanceEnded(MatchModeInstance instance, EndResult result) {
+        public void instanceEnded(MatchPhaseInstance instance, EndResult result) {
             endNotices.add(instance.id().value() + "/"
                     + (result.transition().isEmpty() ? "nowhere" : "intent:" + describe(result)));
             rawEndNotices.add(Map.entry(instance, result));
         }
 
         private static String describe(EndResult result) {
-            return result.transition().map(t -> t.target().modeId()).orElse("?");
+            // ★v1.18/36号(ADR-0024):选区模式位 = 工厂,描述取 build() 产物 id。
+            return result.transition().map(t -> t.target().provider().build().id()).orElse("?");
         }
     }
 
@@ -104,15 +107,15 @@ public final class OfflineAssembly {
     }
 
     /** 四件套拼装便捷口:按传入顺序 addComponent(声明序 = 入表序;mapTags 缺省空集)。 */
-    public static MatchMode mode(String modeId, LinkedHashMap<String, MatchModeComponent.Specification<?>> specs) {
-        MatchMode.Builder builder = new MatchMode.Builder(modeId)
-                .metadata(MatchModeMetadata.addTo(new AttributeBag.Builder(), false, 0, 100).build());
+    public static MatchPhase phase(String phaseId, LinkedHashMap<String, MatchPhaseComponent.Specification<?>> specs) {
+        MatchPhase.Builder builder = new MatchPhase.Builder(phaseId)
+                .metadata(MatchPhaseMetadata.addTo(new AttributeBag.Builder(), false, 0, 100).build());
         specs.forEach(builder::addComponent);
         return builder.build();
     }
 
     /** 造实例(真容器;awakeAll/startAll 为包私有,调用方须在 engine.instance 包)。 */
-    public static MatchModeInstance instance(MatchMode mode, RecordingSession session, FakePlatform platform) {
-        return mode.createInstance(session, map(), null, Handoff.empty(), new EngineServices(platform));
+    public static MatchPhaseInstance instance(MatchPhase phase, RecordingSession session, FakePlatform platform) {
+        return phase.createInstance(session, map(), null, Handoff.empty(), new EngineServices(platform));
     }
 }

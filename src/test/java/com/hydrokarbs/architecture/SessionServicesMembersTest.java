@@ -17,7 +17,7 @@ import com.hydrokarbs.engine.port.SessionServices;
  *
  * <p>反射冻结 {@link SessionServices} 的 record 组件集:恰为
  * {@code (self, components)} 且顺序不变——与实例侧
- * {@link MatchModeInstanceServicesMembersTest}(3 成员)同款写法。
+ * {@link MatchPhaseInstanceServicesMembersTest}(3 成员)同款写法。
  * 「第三个成员」(顺手转发显示/持久化/领域便利口)直接红:给服务集加成员
  * 永远是错误答案(§2.8-决断五);想要领域能力就 {@code svc().components().get(...)}
  * 拿组件,或走 {@code self()} 上的端口组。

@@ -8,11 +8,11 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
 import com.hydrokarbs.api.view.SessionInfo;
-import com.hydrokarbs.engine.instance.MatchModeInstance;
+import com.hydrokarbs.engine.instance.MatchPhaseInstance;
 import com.hydrokarbs.engine.session.Handoff;
 import com.hydrokarbs.engine.session.JoinResult;
 import com.hydrokarbs.engine.session.LeaveReason;
-import com.hydrokarbs.engine.session.MatchModeSelection;
+import com.hydrokarbs.engine.session.MatchPhaseSelection;
 import com.hydrokarbs.engine.session.Session;
 import com.hydrokarbs.engine.session.SessionId;
 import com.hydrokarbs.engine.session.SessionMember;
@@ -22,7 +22,7 @@ import com.hydrokarbs.engine.session.SwitchResult;
 /**
  * {@link SessionHandle} 实现体(★v1.15/33 号;ADR-0021,包私有):不可变定位器——
  * 持 {@code SessionId} + 委托({@code SessionService}/{@code mainExecutor}),
- * 不持活会话引用,每次操作现解析。{@code switchMode} 的任意线程 → 回主线程、
+ * 不持活会话引用,每次操作现解析。{@code switchPhase} 的任意线程 → 回主线程、
  * 异常经 future、永不悬挂逻辑自 {@code HydrokarbsApiImpl} 原样迁入(行为不变);
  * 会话快照转换 {@link #snapshot} 在本类静态单点(「一份不写两处」)。
  */
@@ -66,19 +66,22 @@ final class SessionHandleImpl implements SessionHandle {
     }
 
     @Override
-    public CompletableFuture<SwitchResult> switchMode(MatchModeSelection target, Handoff payload) {
+    public CompletableFuture<SwitchResult> switchPhase(MatchPhaseSelection target, Handoff payload) {
         Objects.requireNonNull(target, "target");
         CompletableFuture<SwitchResult> future = new CompletableFuture<>();
         // 任意线程发起 → 回主线程查表与发起(§3.2/§14.1);任何异常经 future
         // 传播——绝不让异常落进执行器、future 永不悬挂(§3.2)。
-        // 逻辑自 HydrokarbsApiImpl#switchMode 原样迁入(★v1.15/33 号,行为不变)。
+        // 逻辑自 HydrokarbsApiImpl#switchPhase 原样迁入(★v1.15/33 号,行为不变)。
         mainExecutor.execute(() -> {
             try {
                 Optional<Session> found = service.session(id);
+                // ★v1.18/36 号(ADR-0024):原「目标模式不在注册表」拒绝码随模式注册
+                // 机制退场,句柄失效路径(会话已消亡)并入「其余一切拒绝」码,detail
+                // 仍点名会话 id。
                 CompletableFuture<SwitchResult> delegated = found.isEmpty()
                         ? CompletableFuture.completedFuture(new SwitchResult.Rejected(
-                                SwitchResult.Reason.MODE_NOT_FOUND, "session " + id.value() + " 不存在"))
-                        : service.switchMode(found.get().id(), target, payload);
+                                SwitchResult.Reason.REJECTED_BY_TARGET_PHASE, "session " + id.value() + " 不存在"))
+                        : service.switchPhase(found.get().id(), target, payload);
                 delegated.whenComplete((result, err) -> {
                     if (err != null) {
                         future.completeExceptionally(err);
@@ -95,13 +98,13 @@ final class SessionHandleImpl implements SessionHandle {
 
     // ── 转换(快照纪律:转换点一次性取值、集合拷贝、不持活引用——7.1 要点 1) ──
 
-    /** 会话 → 快照(★v1.15 起单点居本类):无当前实例(含切换间隙)modeId/mapId 空串;members 含宽限期成员。 */
+    /** 会话 → 快照(★v1.15 起单点居本类):无当前实例(含切换间隙)phaseId/mapId 空串;members 含宽限期成员。 */
     static SessionInfo snapshot(Session session) {
-        Optional<MatchModeInstance> current = session.currentInstance();
-        String modeId = current.map(MatchModeInstance::modeId).orElse("");
+        Optional<MatchPhaseInstance> current = session.currentInstance();
+        String phaseId = current.map(MatchPhaseInstance::phaseId).orElse("");
         String mapId = current.map(instance -> instance.view().map().id()).orElse("");
         List<UUID> members = session.roster().all().stream().map(SessionMember::uuid).toList();
-        return new SessionInfo(session.id().value(), modeId, mapId, members,
+        return new SessionInfo(session.id().value(), phaseId, mapId, members,
                 session.state().name());
     }
 }
