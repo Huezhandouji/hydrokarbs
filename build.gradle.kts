@@ -8,6 +8,8 @@
 //      RunServer.downloadPlugins.elements 缺输入/输出注解,Gradle 9 任务验证按错误处理,构建失败)
 //     → 按施工指令回退保留 3.1.0,记偏差
 // ═══════════════════════════════════════════════════════════════
+import java.util.Properties
+
 plugins {
     id("java-library")
     id("org.jetbrains.kotlin.jvm") version "2.4.21"
@@ -74,7 +76,8 @@ tasks {
         dependsOn(shadowJar)
     }
 
-    // run-paper 自动把 shadowJar 塞进测试服;不另写 Copy 任务避免双 jar 同名冲突
+    // run-paper 自动把 shadowJar 塞进测试服;这里不往本工程 run/ 的 plugins 另拷(Copy 会与 -add-plugin 那份同名冲突,
+    // 实测 Paper 报 Ambiguous plugin name)。往外部服务端目录拷贝见文末 copyPluginJar。
     runServer {
         minecraftVersion("1.21.11")
         jvmArgs("-Xms2G", "-Xmx2G")
@@ -87,4 +90,60 @@ tasks {
             expand(props)
         }
     }
+}
+
+// ── 构建后自动拷贝成品 jar（与 ShadowHunterRolesPlugin 同款）───────────────────────────────
+// 本机专属项（服务端 plugins 目录等）放在 **gradle.local.properties**：它被 .gitignore 忽略 ⇒ 不入库、
+// 不影响别人；**文件不存在时是 no-op**（不报错），任务照常可用。查找顺序 = 本地覆盖 → 入库默认值(gradle.properties)。
+// 入库默认值刻意不配（见 gradle.properties 注释）：不要配成本工程 run/ 下的 plugins —— runServer 经 -add-plugin
+// 直接加载 build/libs 下的 shadowJar，plugins 目录里再放一份会让 Paper 每次启动报 Ambiguous plugin name。
+val localPropertiesFile = layout.projectDirectory.file("gradle.local.properties").asFile
+val localProperties = Properties().apply {
+    if (localPropertiesFile.isFile) {
+        // 必须按 **UTF-8** 读：`Properties.load(InputStream)` 是 ISO-8859-1 ⇒ 值里含 CJK 路径会被解成乱码 ✗
+        localPropertiesFile.reader(Charsets.UTF_8).use { load(it) }
+    }
+}
+
+fun configValue(name: String): String? =
+    localProperties.getProperty(name) ?: (project.findProperty(name) as String?)
+
+// 目标目录来自 本地覆盖(gradle.local.properties) → 入库默认值(gradle.properties)。
+// 两种"没有可用目标"的情形都给**可诊断提示**并跳过复制（绝不静默指向/创建不存在的目录 ✗）：
+//  ① 完全没配置 pluginCopyPath；② 配了但那个目录不存在。
+tasks.register<Copy>("copyPluginJar") {
+    val localValue = localProperties.getProperty("pluginCopyPath")
+    val dest = configValue("pluginCopyPath")?.let { project.file(it) }
+    val source = when {
+        localValue != null -> "gradle.local.properties（本地覆盖）"
+        dest != null -> "gradle.properties / -P（入库默认值或命令行）"
+        else -> "(无)"
+    }
+    val valid = dest != null && dest.isDirectory
+    // 直接取 shadowJar 的产物（Hydrokarbs-<version>-all.jar：服务端实际加载的 fat-jar，不是同目录的普通 jar）
+    // ⇒ 单独跑 `gradlew copyPluginJar` 也会先打出 shadowJar；产物恒存在 ⇒ 任务不会被判 NO-SOURCE ✓
+    from(tasks.named("shadowJar"))
+    // 无可用目标时**不写任何真实位置**：只写 build/ 下的占位输出，让诊断提示能被执行到 ✓
+    into(if (valid) dest!! else layout.buildDirectory.dir("copyPluginJar-no-target"))
+    // 没有可用目标时不受增量检查跳过 ⇒ 下面的诊断提示**每次构建都会打印**（有目标时照常增量）✓
+    outputs.upToDateWhen { valid }
+    doFirst {
+        // 目标与来源在任何一次执行里都先打出来（成功/失败都能看到）✓
+        logger.lifecycle("[copyPluginJar] 目标目录 = ${dest ?: "(未配置)"} ；来源 = $source")
+    }
+    doLast {
+        if (dest == null) {
+            logger.warn("[copyPluginJar] 未配置 pluginCopyPath ⇒ **本次未复制**（占位输出在 build/copyPluginJar-no-target）。" +
+                    "请在 gradle.local.properties（不入库）里写 pluginCopyPath=<服务端 plugins 目录> 后重跑。")
+        } else if (!valid) {
+            logger.warn("[copyPluginJar] 目标目录不存在：$dest ⇒ **本次未复制**（占位输出在 build/copyPluginJar-no-target，" +
+                    "没有自动创建该目录）。请把 pluginCopyPath 指向真实的服务端 plugins 目录后重跑。")
+        } else {
+            logger.lifecycle("[copyPluginJar] 已复制到 $dest ；来源 = $source")
+        }
+    }
+}
+
+tasks.named("build") {
+    finalizedBy("copyPluginJar")
 }

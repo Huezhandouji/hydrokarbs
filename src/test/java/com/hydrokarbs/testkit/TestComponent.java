@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 import com.hydrokarbs.engine.component.MatchPhaseComponent;
+import com.hydrokarbs.engine.component.SessionComponent;
 import com.hydrokarbs.engine.event.MatchPhaseInstanceEvent;
 import com.hydrokarbs.engine.port.MatchPhaseInstanceServices;
 import com.hydrokarbs.engine.session.EndResult;
@@ -136,6 +137,11 @@ public final class TestComponent extends MatchPhaseComponent {
     /** 按类型取同实例内的另一组件(getComponent 的公开包装)。 */
     public <T extends MatchPhaseComponent> T sibling(Class<T> type) {
         return getComponent(type);
+    }
+
+    /** 按类型取所属会话内的会话组件(getSessionComponent 的公开包装;跨级只读断言用)。 */
+    public <T extends SessionComponent> T sessionSibling(Class<T> type) {
+        return getSessionComponent(type);
     }
 
     /** 经实例事件总线发布(测试驱动规则簿等事件消费者)。 */

@@ -32,10 +32,11 @@ import org.junit.jupiter.api.Test;
  */
 class CommandTreeShapeTest {
 
-    /** 离线构树:装配入参即现行装配表(StubSessionService 零行为,树形不执行)。 */
+    /** 离线构树:入参即现行主类 onEnable 装配表(★v1.21 懒加载:会话服务经 Supplier
+     * 延迟解析——树形断言不执行,桩惰性供给,零行为)。 */
     private static LiteralCommandNode<CommandSourceStack> buildTree() {
         return HydrokarbsCommand.buildRoot(List.of(new SessionCommand(
-                new StubSessionService(() -> List.of()))));
+                () -> new StubSessionService(() -> List.of()))));
     }
 
     /** 直属子节点名集合。 */

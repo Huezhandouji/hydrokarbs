@@ -16,8 +16,9 @@ import org.bukkit.plugin.java.JavaPlugin;
  * {@code plugin.yml} 不声明 {@code commands:} 段(与 Brigadier 同名双注册冲突,
  * AGENTS §6 技术基线)。
  *
- * <p><b>子命令 seam</b>:子命令由装配方传入 {@link Subcommand} 列表({@link #register}
- * 的 {@code subcommands} 参数即装配清单)——新增命令 = 新类 + 装配列表加一行。
+ * <p><b>子命令 seam</b>:子命令由主类 onEnable 传入 {@link Subcommand} 列表
+ * ({@link #register} 的 {@code subcommands} 参数即装配清单;★v1.21 懒加载:注册
+ * 随插件生命周期住 onEnable,装配后移)——新增命令 = 新类 + 装配列表加一行。
  * 根节点不设 {@code requires},权限门在子命令上。
  */
 public final class HydrokarbsCommand {

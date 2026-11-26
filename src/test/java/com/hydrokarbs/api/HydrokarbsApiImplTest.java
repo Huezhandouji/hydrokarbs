@@ -319,6 +319,15 @@ class HydrokarbsApiImplTest {
         assertTrue(harness.service.all().isEmpty(), "不留半装配态");
     }
 
+    // ── ★v1.21 懒加载:实现体生而装配完毕,launch 恒 false ──────────────────
+
+    @Test
+    void launchIsAlwaysFalseOnAssembledImpl() {
+        assertFalse(api.launch(),
+                "实现体即装配产物:构造完成 = 已装配 → 恒 false(★v1.21;首启 true 归 L0 网关 LazyHydrokarbsApi)");
+        assertFalse(api.launch(), "幂等:再次调用仍 false");
+    }
+
     // ── ⑥ 视图纯净:record 分量零引擎类型 + 泛型元素类型补断言 ────────────
 
     @Test

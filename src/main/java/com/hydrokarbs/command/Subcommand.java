@@ -11,8 +11,10 @@ import io.papermc.paper.command.brigadier.CommandSourceStack;
  * <ol>
  *   <li>新建 {@code final} 命令类(构造器捕获依赖),实现 {@link #node()} 返回
  *       子树 builder,自带 {@code .requires} 权限门({@code hydrokarbs.command.*});</li>
- *   <li>在 {@code HydrokarbsAssembly.assemble} 的
- *       {@code HydrokarbsCommand.register(plugin, List.of(...))} 装配列表追加一行。</li>
+ *   <li>在主类 onEnable 的 {@code HydrokarbsCommand.register(plugin, List.of(...))}
+ *       装配列表追加一行(★v1.21 懒加载:注册随插件生命周期住 onEnable——生命周期
+ *       事件只在启动/重载窗口发火,装配后移则命令永失注册位;命令依赖经
+ *       {@code Supplier} 延迟解析,首次触碰触发装配)。</li>
  * </ol>
  *
  * <p>限界(AGENTS §4.11):Brigadier 每次注册交付整棵树,本 seam 仅限同 jar

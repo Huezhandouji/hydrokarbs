@@ -235,13 +235,17 @@ class ApiSurfaceTest {
      *  ★v1.20 词料退场增量(地图显式 id 与词料退场):MapInfo#tags 1 行删
      *  (record 收缩两分量)、聚合根地图标签访问器与判据法 2 行删与
      *  Builder 地图标签装配法 1 行删(模式↔地图标签判据整链退场,聚合根公开面 10 法 → 8 法)、
-     *  MapDefinition#TAGS/#metadata/#tags 3 行删(地图词料整体退场;#id 行签名不变,
-     *  显式 id 仍是第一分量,原行保留);MapRegistry 不在白名单,无基线行可删
-     *  (按标签查表法删除不显于本面)。基线行净删 7。
-     *  由 {@code snapshotLines()} 同算法生成后粘贴;须先于 BASELINE 声明。 */
+ *  MapDefinition#TAGS/#metadata/#tags 3 行删(地图词料整体退场;#id 行签名不变,
+ *  显式 id 仍是第一分量,原行保留);MapRegistry 不在白名单,无基线行可删
+ *  (按标签查表法删除不显于本面)。基线行净删 7。
+ *  ★v1.21 懒加载增量(2026-11-23):HydrokarbsApi#launch():boolean 1 行追加
+ *  (9 法 → 10 法;懒装配显式首启口,装配闸 = L0 网关 LazyHydrokarbsApi,
+ *  返回 boolean = JDK 类型,免扩白名单)。
+ *  由 {@code snapshotLines()} 同算法生成后粘贴;须先于 BASELINE 声明。 */
     private static final String BASELINE_TEXT = """
 com.hydrokarbs.api.EventSubscription#close():void
 com.hydrokarbs.api.HydrokarbsApi#createSession(com.hydrokarbs.api.SessionRecipe):com.hydrokarbs.api.SessionHandle
+com.hydrokarbs.api.HydrokarbsApi#launch():boolean
 com.hydrokarbs.api.HydrokarbsApi#leaveSession(java.util.UUID):boolean
 com.hydrokarbs.api.HydrokarbsApi#maps():java.util.List
 com.hydrokarbs.api.HydrokarbsApi#registerMap(org.bukkit.plugin.Plugin,com.hydrokarbs.map.MapDefinition):com.hydrokarbs.api.view.MapInfo

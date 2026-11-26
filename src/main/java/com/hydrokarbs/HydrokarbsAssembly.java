@@ -17,7 +17,6 @@ import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
-import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import com.hydrokarbs.api.HydrokarbsApi;
@@ -25,8 +24,6 @@ import com.hydrokarbs.api.HydrokarbsApiImpl;
 import com.hydrokarbs.bridge.config.ConfigRepository;
 import com.hydrokarbs.bridge.world.BukkitWorldLoader;
 import com.hydrokarbs.bridge.world.WorldPortImpl;
-import com.hydrokarbs.command.HydrokarbsCommand;
-import com.hydrokarbs.command.SessionCommand;
 import com.hydrokarbs.engine.EngineTicker;
 import com.hydrokarbs.engine.event.SessionEventBus;
 import com.hydrokarbs.engine.port.ConfigView;
@@ -46,14 +43,20 @@ import com.hydrokarbs.service.GlobalLedger;
 import com.hydrokarbs.util.Threads;
 
 /**
- * L0 装配编排:单一静态装配类 + 单一编排函数(18 号修正案 D12)。
- * {@link #assemble} 一函承载 onEnable 全部装配序列(线性,自上而下可读完),
- * {@link #shutdown} 镜像 onDisable;主类退化为两行委托。
+ * L0 装配编排:单一静态装配类 + 单一编排函数(18 号修正案 D12;★v1.21 懒加载
+ * 改造,2026-11-23)。{@link #assemble} 一函承载装配全部序列(线性,自上而下可
+ * 读完)——<b>触发点随懒加载后移</b>:onEnable 不再调用,首次 api 调用/命令触碰
+ * 经 {@code LazyHydrokarbsApi} 装配闸进入;{@link #shutdown} 镜像关停(已装配时
+ * 由 onDisable 调用)。装配序列<b>不含</b>两件随插件生命周期而非装配生命周期的
+ * 事(均住主类 onEnable):①Brigadier 命令树注册(生命周期事件只在启动/重载窗口
+ * 发火,装配后移则命令永失注册位);②公共面 ServicesManager 登记/摘除(登记对象
+ * = 懒装配网关,装配前即须在场)。
  *
  * <p>硬约束:①静态类不许有静态可变状态;②框架不创建任何会话——唯一创建路径 =
  * 宿主编排点调 {@code SessionService.create(SessionSpec)}(§3.2;拓扑 = 宿主调几次
  * create,§3.6 引擎零感知),「零会话起服」合法(空集空转/解散均幂等);
- * ③装配异常上抛 → 服务端禁用插件——不吞、不半启动。
+ * ③装配异常上抛、不吞不半启动——懒加载口径:上抛给首次触碰方(网关保持未装配
+ * 态,后续触碰重试)。
  */
 public final class HydrokarbsAssembly {
 
@@ -61,15 +64,16 @@ public final class HydrokarbsAssembly {
     }
 
     /**
-     * 装配产物(不可变 record,由插件实例字段持有)。
-     * {@code worldIo} 为世界端口 IO 执行器,onDisable 收口(防重载后线程残留);
-     * {@code api} 为对外公共面实现(★19 冻结面;shutdown 先摘,防 reload 窗口悬挂引用)。
+     * 装配产物(不可变 record,由懒装配网关持有)。
+     * {@code worldIo} 为世界端口 IO 执行器,shutdown 收口(防重载后线程残留);
+     * {@code api} 为装配产物公共面(★19 冻结面实现体;网关的委托目标——网关自身
+     * 才是 ServicesManager 登记对象,登记/摘除随插件生命周期在主类)。
      */
     public record Context(ServiceRegistry services, EngineTicker ticker, SessionService sessions,
                           ExecutorService worldIo, HydrokarbsApi api) {
     }
 
-    /** onEnable 全部装配序列(线性;失败上抛 = 插件拒载)。 */
+    /** 装配全部序列(线性;触发点 = LazyHydrokarbsApi 装配闸;失败上抛不吞)。 */
     public static Context assemble(JavaPlugin plugin) {
         Threads.init(plugin);                                  // ① 平台回程口(既有)
 
@@ -132,27 +136,24 @@ public final class HydrokarbsAssembly {
 
         plugin.getServer().getPluginManager()
                 .registerEvents(new SessionIngestListener(sessionSvc), plugin);   // ⑫ 会话入口监听
-        // ⑬ Brigadier 命令树(新增命令 = 新类 + 本列表加一行)
-        HydrokarbsCommand.register(plugin, List.of(new SessionCommand(sessionSvc)));
 
-        // ⑭ 公共 API 注册(ServicesManager,§7.2 表;★v1.19/37 号冻结面 = 9 方法,
-        //    会话组件显式注册两法随贡献通道一退场;无注册表/回退编排,api 侧只持会话/地图两委托)
+        // ⑬ 公共面实现体(★v1.19/37 号冻结面 = 10 方法,★v1.21 +launch;无注册表/
+        //    回退编排,api 侧只持会话/地图两委托)。★v1.21 懒加载:ServicesManager
+        //    登记的 = 主类 onEnable 的懒装配网关(登记先于装配),本实现体为网关的
+        //    委托目标,不再直接登记;命令树注册亦随生命周期移住 onEnable。
         var hydrokarbsApi = new HydrokarbsApiImpl(sessionSvc, configRepository.maps(),
                 sessionEvents, Threads::runOnMain);
-        plugin.getServer().getServicesManager()
-                .register(HydrokarbsApi.class, hydrokarbsApi, plugin, ServicePriority.Normal);
-        // ⑭b 卸载兜底监听(★v1.2;★v1.18/36 号模式摘除块、★v1.19/37 号贡献摘除块
-        //    先后退场):按提供方摘地图
+        // ⑭ 卸载兜底监听(★v1.2;★v1.18/36 号模式摘除块、★v1.19/37 号贡献摘除块
+        //    先后退场):按提供方摘地图(监听随装配就位即足——地图只能经 api 注册,
+        //    而注册先触发装配)
         plugin.getServer().getPluginManager().registerEvents(
                 new ProviderUnloadListener(hydrokarbsApi), plugin);
 
         return new Context(services, ticker, sessionSvc, worldIo, hydrokarbsApi);
     }
 
-    /** onDisable 镜像:先摘公共面 → 停节拍 → 解散全部会话(传主城,含世界句柄释放) → 逆序关停服务 → 收执行器。 */
+    /** 关停镜像:停节拍 → 解散全部会话(传主城,含世界句柄释放) → 逆序关停服务 → 收执行器(公共面摘除随插件生命周期在主类,先于本函数)。 */
     public static void shutdown(Context ctx) {
-        // 公共面先摘(幂等):防 reload 窗口第三方 load() 拿到悬挂实现
-        Bukkit.getServicesManager().unregister(HydrokarbsApi.class, ctx.api());
         ctx.ticker().close();           // ★ 必取消,否则重载后任务翻倍(14.6)
         for (var session : ctx.sessions().all()) {
             ctx.sessions().dissolve(session.id(), DissolveReason.SHUTDOWN);   // §12.2 关停驱动

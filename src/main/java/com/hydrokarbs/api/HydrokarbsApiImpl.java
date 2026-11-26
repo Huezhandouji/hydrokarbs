@@ -90,6 +90,16 @@ public final class HydrokarbsApiImpl implements HydrokarbsApi {
         return List.copyOf(handles);
     }
 
+    // ── HydrokarbsApi:启动(★v1.21 懒加载面) ─────────────────────────────
+
+    @Override
+    public boolean launch() {
+        // 实现体即装配产物:构造完成 = 已装配 → 恒 false(★v1.21:懒装配闸与
+        // 「首启 true」归 L0 网关 LazyHydrokarbsApi,网关对本口不委托、永不路由至此;
+        // 本行为仅直构实现体的离线测试可观察——「实现体生而装配完毕」的语义钉)。
+        return false;
+    }
+
     // ── HydrokarbsApi:控制 ────────────────────────────────────────────
 
     @Override

@@ -20,3 +20,6 @@ hs_err_pid*
 # Common working directory
 run
 /.zcode/
+
+# 本机专属的构建配置（如 pluginCopyPath = 服务端 plugins 目录），每台机器不同，不入库
+gradle.local.properties

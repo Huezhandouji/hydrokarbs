@@ -1,6 +1,8 @@
 package com.hydrokarbs.command;
 
+import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -27,6 +29,11 @@ import com.hydrokarbs.engine.session.SessionService;
  * {@link SessionService#dissolve(SessionId, DissolveReason)} 的 {@code ADMIN} 通道,
  * 幂等,REUSE_DIRTY 副本随解散连带销毁)。
  *
+ * <p><b>懒加载(★v1.21,2026-11-23)</b>:命令树随主类 onEnable 注册(Brigadier
+ * 生命周期事件只在启动/重载窗口发火,装配后移则命令永失注册位)——会话服务经
+ * {@code Supplier} 每次触碰现解析,首次触碰触发装配(生产行 =
+ * {@code LazyHydrokarbsApi#requireSessions},与 api 面同一装配闸)。
+ *
  * <p>权限:查询走 {@code hydrokarbs.command.session},解散走 {@code hydrokarbs.command.session.end}
  * (树形父子:有 end 无 session 则 end 不可见;节点不进 plugin.yml,默认 op)。
  *
@@ -42,10 +49,15 @@ public final class SessionCommand implements Subcommand {
     /** 强制解散会话的权限节点(树形父子:有 end 无 session 则 end 不可见)。 */
     public static final String END_PERMISSION = "hydrokarbs.command.session.end";
 
-    private final SessionService sessions;
+    /** 会话服务解析口(懒加载:每次触碰现解析,首次触发装配)。 */
+    private final Supplier<SessionService> sessions;
 
-    public SessionCommand(SessionService sessions) {
-        this.sessions = sessions;
+    /**
+     * @param sessions 会话服务解析口(生产行 = {@code LazyHydrokarbsApi#requireSessions};
+     *                 命令树注册先于装配,服务只能延迟解析)
+     */
+    public SessionCommand(Supplier<SessionService> sessions) {
+        this.sessions = Objects.requireNonNull(sessions, "sessions");
     }
 
     @Override
@@ -69,7 +81,7 @@ public final class SessionCommand implements Subcommand {
     /** {@code session}:列出存活会话与当前模式。 */
     private int executeList(CommandSourceStack source) {
         CommandSender sender = source.getSender();
-        var alive = sessions.all();
+        var alive = sessions.get().all();
         if (alive.isEmpty()) {
             sender.sendMessage(Component.text("当前没有存活会话", NamedTextColor.YELLOW));
             return com.mojang.brigadier.Command.SINGLE_SUCCESS;
@@ -112,7 +124,7 @@ public final class SessionCommand implements Subcommand {
         }
         try {
             // 幂等(护栏吸收异常态);REUSE_DIRTY 副本随解散连带销毁——命令侧零善后
-            sessions.dissolve(new SessionId(rawId), DissolveReason.ADMIN);
+            sessions.get().dissolve(new SessionId(rawId), DissolveReason.ADMIN);
         } catch (RuntimeException err) {
             sender.sendMessage(Component.text("解散执行异常: " + err, NamedTextColor.RED));
             return com.mojang.brigadier.Command.SINGLE_SUCCESS;
@@ -124,7 +136,7 @@ public final class SessionCommand implements Subcommand {
 
     /** 按 id 解析会话(blank → empty:greedyString 可解析出空串,而 SessionId 构造拒空白)。 */
     private Optional<Session> findSession(String rawId) {
-        return rawId.isBlank() ? Optional.empty() : sessions.session(new SessionId(rawId));
+        return rawId.isBlank() ? Optional.empty() : sessions.get().session(new SessionId(rawId));
     }
 
     /** 当前模式 id(无实例/切换中间态 → 「(无实例)」)。 */
@@ -134,10 +146,11 @@ public final class SessionCommand implements Subcommand {
                 .orElse("(无实例)");
     }
 
-    /** id 建议列表:直取全部存活会话 id(免 Bukkit 名字解析)。 */
-    private static SuggestionProvider<CommandSourceStack> suggestSessionIds(SessionService sessions) {
+    /** id 建议列表:直取全部存活会话 id(免 Bukkit 名字解析;触碰现解析,懒加载同闸)。 */
+    private static SuggestionProvider<CommandSourceStack> suggestSessionIds(
+            Supplier<SessionService> sessions) {
         return (context, builder) -> {
-            for (Session session : sessions.all()) {
+            for (Session session : sessions.get().all()) {
                 builder.suggest(session.id().value());
             }
             return builder.buildFuture();

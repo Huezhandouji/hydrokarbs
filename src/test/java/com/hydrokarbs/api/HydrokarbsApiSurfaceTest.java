@@ -30,17 +30,21 @@ import org.junit.jupiter.api.Test;
  * 重录背书 = ADR-0024/36号修正案。★v1.19/37号合法重录(ADR-0025):
  * 会话组件显式注册两钉随贡献通道(通道一)整体退场删除(11 法 → 9 法),
  * 句柄镜像增 {@code addSessionComponent} 一钉(5 → 6 法),
- * 重录背书 = ADR-0025/37号修正案。
+ * 重录背书 = ADR-0025/37号修正案。★v1.21 懒加载增量(2026-11-23):
+ * {@code launch()} 1 钉追加(9 法 → 10 法)——动机 = 插件 onEnable 不再装配,
+ * 首次调用任意 api 方法就地装配(懒加载);消费者 = 第三方宿主(显式首启口)
+ * 与框架装配闸(L0 网关 LazyHydrokarbsApi)。性质 = 「只增不改」增款,无删改。
  */
 class HydrokarbsApiSurfaceTest {
 
-    /** v7 冻结清单(9 行对 9 法;★v1.15/33 号:17 行 → 删 3 迁句柄、createSession 行重录;★v1.16/34 号:+leaveSession;★v1.18/36号:模式注册 4 钉删除,ADR-0024;★v1.19/37号:贡献注册 2 钉删除,ADR-0025)。 */
+    /** v7 冻结清单(10 行对 10 法;★v1.15/33 号:17 行 → 删 3 迁句柄、createSession 行重录;★v1.16/34 号:+leaveSession;★v1.18/36号:模式注册 4 钉删除,ADR-0024;★v1.19/37号:贡献注册 2 钉删除,ADR-0025;★v1.21 懒加载:+launch)。 */
     private static final Set<String> FROZEN = Set.of(
             // ── v1 面(7.1,2026-10-25;★v1.4 删两参 createSession;★v1.15/33 号
             //    switchPhase 迁 SessionHandle) ──────────────────────────────
             "sessionOf(java.util.UUID):java.util.Optional",                        // 查询(泛型实参 → SessionHandle,★v1.15)
             "session(java.lang.String):java.util.Optional",                        // 查询(同上)
             "sessions():java.util.List",                                           // 查询(同上)
+            "launch():boolean",                                                    // 启动(★v1.21 懒加载:未装配 → 就地装配返 true;已装配 → false;首次调用任意方法隐式同闸)
             "maps():java.util.List",                                               // 目录(★v1.18/36号:模式目录 phases()/phase() 随注册面退场,ADR-0024)
             // ── 7.5 增量(v1.1 v2 面 + ★v1.2 v3 面;07 §7.1/19 §3/20 §2;
             //    ★v1.7 删 D4 能力标签 2 行;★v1.15/33 号 joinSession/leaveSession

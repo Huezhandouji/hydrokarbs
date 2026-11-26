@@ -13,7 +13,7 @@ import com.hydrokarbs.map.MapDefinition;
 
 /**
  * 模式组件基类:行为单元(§2.4)。只允许出现 svc 字段 + 钩子方法 +
- * {@code getComponent}——「顺手加个 helper」属越界。
+ * {@code getComponent}/{@code getSessionComponent}——「顺手加个 helper」属越界。
  *
  * <p>★「基类不认识子类」:不为任何具体领域设通用视图,要协作就
  * {@code getComponent} 按类型取对方组件的强类型读口。svc 构造期注入四条件:
@@ -55,6 +55,15 @@ public abstract class MatchPhaseComponent {
     /** 按类型取同实例内的另一组件(未注册 → null;要全部符合者用 {@code svc().components().getAll(type)})。 */
     protected final <T extends MatchPhaseComponent> T getComponent(Class<T> type) {
         return svc().components().get(type);
+    }
+
+    /**
+     * 按类型取所属会话内的会话组件(本会话未装配 → null;要全部符合者用
+     * {@code svc().self().session().components(type)})——{@link #getComponent} 的会话级孪生口。
+     * 跨级只读(02-核心概念 §2.8-决断四):只经读口读,不写入、不订阅会话事件;现取现用。
+     */
+    protected final <T extends SessionComponent> T getSessionComponent(Class<T> type) {
+        return svc().self().session().component(type);
     }
 
     // ── 生命周期:框架按声明序无条件广播 ─────────────────────────────
